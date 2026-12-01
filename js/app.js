@@ -244,7 +244,7 @@ function render() {
   $("connection-dot").style.background = roomCode ? (connected ? "#43d39e" : "#f2bf59") : "#8797a6";
   $("connection-label").textContent = roomCode
     ? (connected ? "Online synchronisiert" : "Verbindung unterbrochen – Raum bleibt erhalten")
-    : "Lokaler Spielstand";
+    : (onlineError ? "Firebase nicht verfügbar" : (service && connected ? "Firebase verbunden · Online-Raum bereit" : (service ? "Firebase wird verbunden …" : "Lokaler Spielstand")));
   $("connection-extra").textContent = roomCode ? `${Object.keys(members).length} / 50 Teilnehmer` : (onlineError ? onlineError : "Nur auf diesem Gerät");
 
   const scoreAllowed = canScore();
@@ -550,6 +550,7 @@ async function initializeOnline() {
   if (tvMode && !profile.name) profile = { name: "TV-Anzeige" };
   try {
     const connection = await connectFirebase({ viewer: tvMode });
+    onlineError = "";
     service = createRoomService(connection.db, connection.uid);
     uid = connection.uid;
     connectionUnsubscribe = service.watchConnection(async value => {
