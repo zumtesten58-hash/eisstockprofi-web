@@ -1822,12 +1822,21 @@ function wireEvents() {
 
 async function boot() {
   document.body.classList.toggle("tv-mode", tvMode);
-  if (!initialJoinCode && session.roomCode) {
-    roomCode = session.roomCode;
-    const cached = loadRoomCache(session.roomCode);
-    if (cached?.state) state = normalizeState(cached.state);
-    if (cached?.settings) settings = { ...DEFAULT_SETTINGS, ...cached.settings };
-    if (cached?.meta) meta = cached.meta;
+  // A normal invitation must not silently discard the room already open on
+  // this browser. Restore it first so switching rooms can be confirmed and
+  // the old membership can be cleaned up correctly. TV viewers stay separate.
+  if (!tvMode && session.roomCode) {
+    const savedCode = normalizeRoomCode(session.roomCode);
+    if (/^(?:[A-Z0-9]{6,12}|[A-Za-z0-9!_-]{8})$/.test(savedCode)) {
+      roomCode = savedCode;
+      const cached = loadRoomCache(savedCode);
+      if (cached?.state) state = normalizeState(cached.state);
+      if (cached?.settings) settings = { ...DEFAULT_SETTINGS, ...cached.settings };
+      if (cached?.meta) meta = cached.meta;
+    } else {
+      clearSession();
+      session = { roomCode: "" };
+    }
   }
   if (tvMode) {
     $("top-actions").hidden = true;
