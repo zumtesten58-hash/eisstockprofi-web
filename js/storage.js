@@ -86,7 +86,7 @@ export function loadProfile() {
   const rawName = typeof value.name === "string" ? value.name.trim().slice(0, 24) : "";
   // Früher automatisch erzeugte Spielernummern sind kein bewusst gewählter Name.
   // Sie werden einmalig entfernt, damit der nächste Beitritt nach einem Namen fragt.
-  const name = /^Spieler-\d{6}$/i.test(rawName) ? "" : rawName;
+  const name = /^Spieler[\s_-]*\d{6}$/i.test(rawName) ? "" : rawName;
   const profile = { name };
   if (stored?.version !== 4 || rawName !== name) {
     writeJson(KEYS.profile, { version: 4, value: profile });
