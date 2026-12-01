@@ -691,14 +691,14 @@ async function createOnlineRoom() {
     showToast(`Keine Firebase-Verbindung. ${onlineError || "Prüfe Internet, anonyme Anmeldung und Datenbankregeln."}`);
     return;
   }
-  button.disabled = true;
-  button.textContent = "Online-Raum wird erstellt …";
   const name = cleanPlayerName($("profile-name").value);
   if (!name) {
     showToast("Bitte zuerst deinen Namen eingeben.");
     $("profile-name").focus();
     return;
   }
+  button.disabled = true;
+  button.textContent = "Online-Raum wird erstellt …";
   profile = { name };
   saveProfile(profile);
   try {
@@ -1237,9 +1237,8 @@ function exportResultImage() {
   gradient.addColorStop(1, "#172635");
   context.fillStyle = gradient;
   context.fillRect(0, 0, canvas.width, canvas.height);
-  const logo = new Image();
-  logo.onload = () => { try { context.drawImage(logo, 90, 55, 62, 62); } catch { /* Logo optional im Bildexport */ } };
-  logo.src = "./icon.png";
+  const logo = $("brand-logo");
+  if (logo?.complete && logo.naturalWidth) context.drawImage(logo, 90, 55, 62, 62);
   context.fillStyle = "#eaf4fb";
   context.font = "800 44px system-ui, sans-serif";
   context.fillText("Eisstock", 170, 100);
