@@ -87,10 +87,7 @@ export function createRoomService(db, uid) {
     let roomMeta = roomData.meta || {};
     // Alträume aus der V3-Version hatten noch keine Firebase-UID und keine Meta-Daten.
     // Der erste Benutzer der neuen Version übernimmt einmalig die technische Spielleitung.
-    if (!roomMeta.ownerUid) {
-      if (viewer) {
-        throw new Error("Dieser ältere Raum hat noch keine Spielleitung. Öffne ihn zuerst normal und nicht im TV-Modus.");
-      }
+    if (!roomMeta.ownerUid && !viewer) {
       const ownerUidRef = ref(db, `${path(code)}/meta/ownerUid`);
       const ownerTransaction = await runTransaction(ownerUidRef, current => current || uid, { applyLocally: false });
       const claimedOwnerUid = ownerTransaction.snapshot.val();
