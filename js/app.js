@@ -775,8 +775,10 @@ function activateRoom(code, { alreadyJoined = false } = {}) {
   if (!/^(?:[A-Z0-9]{6,12}|[A-Za-z0-9!_-]{8})$/.test(normalized)) throw new Error("Der Raumcode ist ungültig.");
   if (roomUnsubscribe) roomUnsubscribe();
   roomCode = normalized;
-  session = { roomCode };
-  saveSession(session);
+  if (!tvMode) {
+    session = { roomCode };
+    saveSession(session);
+  }
   membershipEnsuredCode = alreadyJoined ? normalized : "";
   const cache = loadRoomCache(normalized);
   if (cache?.state) state = normalizeState(cache.state);
@@ -1136,7 +1138,7 @@ async function enableAdvancedMode() {
   if (!isRoomOwner() || !connected) return;
   const confirmed = await askActionDialog({
     title: "Erweiterten Modus aktivieren?",
-    message: "Du kannst danach Rollen und Teamzuordnungen vergeben. Spieler dürfen für ihr zugeordnetes Team zählen; Zuschauer sehen nur den Spielstand.",
+    message: "Du kannst danach Rollen für Spielleitung, Stellvertretung, Schiedsrichter, Punktezähler, Spieler und Zuschauer vergeben. Spieler und Punktezähler dürfen für beide Teams eintragen.",
     confirmLabel: "Erweiterten Modus aktivieren"
   });
   if (!confirmed) return;
@@ -1599,9 +1601,8 @@ async function exitTvMode() {
   }
   const url = new URL(location.href);
   url.search = "";
-  const code = roomCode || session.roomCode || "";
-  if (code) url.searchParams.set("join", code);
   url.hash = "";
+  // Do not change the normal browser session or reopen the room as a player.
   location.href = url.toString();
 }
 
