@@ -699,7 +699,7 @@ async function handleOnlineConnected() {
   // Beim Öffnen eines Einladungslinks wird erst die bewusste Namenseingabe
   // abgeschlossen. Bis dahin darf kein alter gespeicherter Raum automatisch
   // im Hintergrund wieder verbunden werden.
-  if (!tvMode && initialJoinCode && !membershipEnsuredCode) return;
+  if (!tvMode && initialJoinCode && !membershipEnsuredCode && (!pendingJoinCode || joinConfirmationRequired)) return;
 
   if (pendingJoinCode && pendingJoinCode !== roomCode && profile.name && !joinConfirmationRequired) {
     const queuedCode = pendingJoinCode;
