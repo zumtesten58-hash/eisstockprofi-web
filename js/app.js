@@ -61,7 +61,6 @@ let scannerContext = scannerCanvas.getContext("2d", { willReadFrequently: true }
 let scannerRunning = false;
 let wakeLock = null;
 let toastTimeout = 0;
-let tvControlsTimeout = 0;
 let activeDialog = null;
 let actionDialogResolver = null;
 let lastRejectedQr = "";
@@ -358,8 +357,9 @@ function render() {
   $("tv-qr-button").disabled = !roomCode;
   const isFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
   $("fullscreen-button").textContent = isFullscreen ? "Vollbild beenden" : "Vollbild";
-  $("tv-theme-button").textContent = appearance.theme === "light" ? "Dunkel" : "Hell";
+  $("tv-theme-button").textContent = appearance.theme === "light" ? "Dunkelmodus" : "Hellmodus";
   $("tv-theme-button").title = appearance.theme === "light" ? "Zum dunklen Design wechseln" : "Zum hellen Design wechseln";
+  $("tv-theme-button").setAttribute("aria-label", $("tv-theme-button").title);
 
   renderEventHistory();
   renderOnlinePanel();
@@ -670,20 +670,9 @@ function updateFullscreenUi() {
   const isFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
   document.body.classList.toggle("tv-fullscreen", Boolean(tvMode && isFullscreen));
   $("fullscreen-button").textContent = isFullscreen ? "Vollbild beenden" : "Vollbild";
-  if (isFullscreen && tvMode) revealTvControls();
-  else {
-    window.clearTimeout(tvControlsTimeout);
-    document.body.classList.remove("tv-controls-visible");
-  }
-}
-
-function revealTvControls() {
-  if (!tvMode || !(document.fullscreenElement || document.webkitFullscreenElement)) return;
-  document.body.classList.add("tv-controls-visible");
-  window.clearTimeout(tvControlsTimeout);
-  tvControlsTimeout = window.setTimeout(() => {
-    document.body.classList.remove("tv-controls-visible");
-  }, 3500);
+  // Im Vollbild bleibt die Anzeige konsequent frei von Bedienelementen.
+  window.clearTimeout(toastTimeout);
+  document.body.classList.remove("tv-controls-visible");
 }
 
 async function syncProfileNameToRoom() {
@@ -743,7 +732,7 @@ async function handleOnlineConnected() {
   if (membershipEnsuredCode !== roomCode) {
     const memberName = tvMode ? "TV-Anzeige" : profile.name;
     if (!memberName) {
-      if (!tvMode) showSettings("online");
+      if (!tvMode && !joinConfirmationRequired) askJoinConfirmation(roomCode);
       return;
     }
     await service.joinRoom(roomCode, memberName, { viewer: tvMode });
@@ -964,11 +953,8 @@ async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfi
   }
 
   const name = viewer ? "TV-Anzeige" : cleanPlayerName($("profile-name").value || profile.name);
-  if (!name) {
-    pendingJoinCode = normalized;
-    $("join-code-input").value = normalized;
-    showSettings("online");
-    showToast("Bitte zuerst einen Spitznamen eingeben.");
+  if (!name && !viewer) {
+    askJoinConfirmation(normalized);
     return;
   }
 
@@ -1512,10 +1498,12 @@ function askJoinConfirmation(code) {
   joinConfirmationRequired = true;
   $("detected-room-code").textContent = normalized;
   const nameInput = $("join-display-name");
-  nameInput.value = profile.name || cleanPlayerName($("profile-name").value);
+  // Jede neue Einladung braucht eine bewusste Namenseingabe. Auch ein auf
+  // diesem Gerät gespeicherter Name wird nicht ungefragt übernommen.
+  nameInput.value = "";
   nameInput.setCustomValidity("");
   showDialog("confirm-join-dialog");
-  if (!nameInput.value) requestAnimationFrame(() => nameInput.focus());
+  requestAnimationFrame(() => nameInput.focus());
 }
 
 async function ensureJsQrLibrary() {
@@ -1660,17 +1648,6 @@ async function requestWakeLock() {
   try { wakeLock = await navigator.wakeLock.request("screen"); } catch { wakeLock = null; }
 }
 
-async function exitTvMode() {
-  if (roomCode && service) {
-    try { await service.leaveRoom(roomCode); } catch { /* TV-Anzeige wird trotzdem geschlossen. */ }
-  }
-  const url = new URL(location.href);
-  url.search = "";
-  url.hash = "";
-  // Do not change the normal browser session or reopen the room as a player.
-  location.href = url.toString();
-}
-
 function exportResultImage() {
   const canvas = document.createElement("canvas");
   canvas.width = 1600;
@@ -1800,14 +1777,29 @@ function wireEvents() {
   $("defaults-button").addEventListener("click", resetSettings);
   $("create-room-button").addEventListener("click", createOnlineRoom);
   $("online-retry-button").addEventListener("click", () => initializeOnline());
-  $("join-room-button").addEventListener("click", () => joinRoomByCode($("join-code-input").value));
+  const promptManualJoin = () => {
+    const code = $("join-code-input").value.trim();
+    if (!code) {
+      showToast("Bitte zuerst den Raumcode eingeben.");
+      $("join-code-input").focus();
+      return;
+    }
+    askJoinConfirmation(code);
+  };
+  $("join-room-button").addEventListener("click", promptManualJoin);
   const normalizeCodeInput = event => {
     const value = event.target.value;
     if (!/^[A-Za-z0-9!_-]{8}$/.test(value)) event.target.value = value.toUpperCase().replace(/[^A-Z0-9]/g, "");
   };
   $("join-code-input").addEventListener("input", normalizeCodeInput);
   $("scanner-manual-code").addEventListener("input", normalizeCodeInput);
-  $("join-code-input").addEventListener("keydown", event => { if (event.key === "Enter") joinRoomByCode($("join-code-input").value); });
+  $("join-code-input").addEventListener("keydown", event => { if (event.key === "Enter") promptManualJoin(); });
+  $("join-display-name").addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      $("confirm-join-button").click();
+    }
+  });
   $("share-room-button").addEventListener("click", shareRoom);
   $("copy-room-code-button").addEventListener("click", copyRoomCode);
   $("copy-invite-link-button").addEventListener("click", async () => {
@@ -1876,7 +1868,6 @@ function wireEvents() {
   $("tv-mode-button").addEventListener("click", enterTvMode);
   $("fullscreen-button").addEventListener("click", toggleFullscreen);
   $("tv-theme-button").addEventListener("click", toggleTvTheme);
-  $("exit-tv-button").addEventListener("click", exitTvMode);
   $("winner-new-game-button").addEventListener("click", () => { closeDialog("winner-dialog"); newGame(); });
   $("export-image-button").addEventListener("click", exportResultImage);
   $("print-button").addEventListener("click", () => window.print());
@@ -1891,8 +1882,6 @@ function wireEvents() {
   });
   document.addEventListener("fullscreenchange", updateFullscreenUi);
   document.addEventListener("webkitfullscreenchange", updateFullscreenUi);
-  document.addEventListener("pointermove", revealTvControls, { passive: true });
-  document.addEventListener("pointerdown", revealTvControls, { passive: true });
   document.addEventListener("visibilitychange", async () => {
     if (!tvMode || document.visibilityState !== "visible") {
       try { await wakeLock?.release(); } catch { /* ignorieren */ }
