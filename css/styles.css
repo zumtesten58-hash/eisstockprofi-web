@@ -349,7 +349,7 @@ html, body { scrollbar-width: none; }
   .personal-appearance { grid-template-columns: minmax(0, 1fr) minmax(100px, 120px); }
   .personal-appearance-copy { grid-column: 1 / -1; }
   .personal-appearance > button { grid-column: 1 / -1; }
-  .room-code-actions .button:last-child { grid-column: span 2; }
+  .room-code-actions .button:last-child { grid-column: auto; }
   .tv-mode .topbar { min-height: 59px; }
   .tv-mode .tv-actions { gap: 5px; }
   .tv-mode .tv-actions .button { min-height: 35px; padding: 6px 8px; font-size: 10px; }
