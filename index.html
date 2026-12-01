@@ -134,18 +134,22 @@
     </div>
 
     <section class="dialog-section" id="section-general" data-section="general">
-      <div class="form-grid two-columns">
-        <label class="field"><span>Team A</span><input id="setting-name-a" maxlength="24" autocomplete="off"></label>
-        <label class="field color-field"><span>Farbe A</span><input id="setting-color-a" type="color"></label>
-        <label class="field"><span>Team B</span><input id="setting-name-b" maxlength="24" autocomplete="off"></label>
-        <label class="field color-field"><span>Farbe B</span><input id="setting-color-b" type="color"></label>
-      </div>
-      <div class="form-grid two-columns">
-        <label class="field"><span>Wertung 1. Stock</span><input id="setting-p1" type="number" min="1" max="1000" step="1"></label>
-        <label class="field"><span>Wertung je weiterem Stock</span><input id="setting-pn" type="number" min="1" max="1000" step="1"></label>
-        <label class="field"><span>Punkte für einen Spielpunkt</span><input id="setting-pw" type="number" min="1" max="1000" step="1"></label>
-        <label class="field"><span>Sieg-Betrag (€)</span><input id="setting-pe" type="number" min="0" max="9999" step="0.01"></label>
-        <label class="field"><span>3:0-Betrag (€)</span><input id="setting-pe3" type="number" min="0" max="9999" step="0.01"></label>
+      <div id="shared-settings" class="shared-settings">
+        <div class="form-grid two-columns">
+          <label class="field"><span>Team A</span><input id="setting-name-a" maxlength="24" autocomplete="off"></label>
+          <label class="field color-field"><span>Farbe A</span><input id="setting-color-a" type="color"></label>
+          <label class="field"><span>Team B</span><input id="setting-name-b" maxlength="24" autocomplete="off"></label>
+          <label class="field color-field"><span>Farbe B</span><input id="setting-color-b" type="color"></label>
+        </div>
+        <div class="form-grid two-columns">
+          <label class="field"><span>Wertung 1. Stock</span><input id="setting-p1" type="number" min="1" max="1000" step="1"></label>
+          <label class="field"><span>Wertung je weiterem Stock</span><input id="setting-pn" type="number" min="1" max="1000" step="1"></label>
+          <label class="field"><span>Punkte für einen Spielpunkt</span><input id="setting-pw" type="number" min="1" max="1000" step="1"></label>
+          <label class="field"><span>Sieg-Betrag (€)</span><input id="setting-pe" type="number" min="0" max="9999" step="0.01"></label>
+          <label class="field"><span>3:0-Betrag (€)</span><input id="setting-pe3" type="number" min="0" max="9999" step="0.01"></label>
+        </div>
+        <label class="check-field"><input id="setting-reset-zero" type="checkbox"><span>Gegner bei Spielpunkt auf 0 setzen</span></label>
+        <label class="check-field"><input id="setting-endless" type="checkbox"><span>Endloses Spiel (kein Sieg-Limit)</span></label>
       </div>
       <div class="personal-appearance">
         <div class="personal-appearance-copy"><strong>Persönliches Design</strong><span>Darstellung und Hintergrund gelten nur auf diesem Gerät.</span></div>
@@ -153,8 +157,6 @@
         <label class="field color-field"><span>Hintergrundfarbe</span><input id="setting-background-color" type="color" value="#0b1118"></label>
         <button class="button button-quiet" id="reset-background-color" type="button">Standard</button>
       </div>
-      <label class="check-field"><input id="setting-reset-zero" type="checkbox"><span>Gegner bei Spielpunkt auf 0 setzen</span></label>
-      <label class="check-field"><input id="setting-endless" type="checkbox"><span>Endloses Spiel (kein Sieg-Limit)</span></label>
       <div class="dialog-actions">
         <button class="button button-primary" id="save-settings-button" type="button">Einstellungen speichern</button>
         <button class="button button-quiet" type="button" data-close-dialog="settings-dialog">Schließen</button>
@@ -219,11 +221,11 @@
           <ul>
             <li><b>Stellvertreter:</b> verwaltet Teilnehmer und Einstellungen, zählt und korrigiert Punkte.</li>
             <li><b>Schiedsrichter:</b> zählt Punkte, korrigiert den Verlauf und kann das Spiel pausieren.</li>
-            <li><b>Punktezähler:</b> zählt für beide Teams, aber ohne Korrektur- oder Pausenrechte.</li>
-            <li><b>Spieler:</b> zählt nur für das zugeordnete Team A oder B.</li>
+            <li><b>Spieler:</b> kann jederzeit Punkte für Team A und Team B eintragen.</li>
+            <li><b>Punktezähler:</b> kann ebenfalls für beide Teams zählen; die Teamzuordnung spielt keine Rolle.</li>
             <li><b>Zuschauer:</b> sieht den Spielstand, kann aber nichts verändern.</li>
           </ul>
-          <span>Die Teamzuordnung ist für die Rolle „Spieler“ wichtig. Für Punktezähler und Zuschauer ist sie nicht erforderlich.</span>
+          <span>Jeder normale Teilnehmer kann für beide Teams schreiben. Die Teamzuordnung ist nur eine freiwillige Information und begrenzt keine Punkteingabe.</span>
         </div>
         <ul class="member-list role-list" id="role-list"></ul>
       </div>
