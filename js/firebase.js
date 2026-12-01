@@ -30,7 +30,8 @@ export async function connectFirebase({ viewer = false } = {}) {
   const waitForInitialAuthState = () => {
     if (typeof auth.authStateReady === "function") return auth.authStateReady();
     return new Promise((resolve, reject) => {
-      const unsubscribe = onAuthStateChanged(
+      let unsubscribe = () => {};
+      unsubscribe = onAuthStateChanged(
         auth,
         () => { unsubscribe(); resolve(); },
         error => { unsubscribe(); reject(error); }
