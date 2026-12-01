@@ -506,3 +506,132 @@ html, body { scrollbar-width: none; }
   .tv-mode .score-controls { grid-template-columns: 1fr; }
   .tv-mode .history-controls { width: 100%; }
 }
+
+
+/* TV-Ansicht: klare Kopfzeile, ausreichende Kontraste und kompakte Steuerung */
+.tv-mode .topbar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+.tv-mode .brand-block { flex: 0 0 auto; }
+.tv-mode .tv-actions {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tv-live-status {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--success) 35%, transparent);
+  border-radius: 999px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--success) 10%, var(--surface));
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: .12em;
+  line-height: 1;
+}
+.tv-live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  margin: 0;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 18%, transparent);
+}
+.tv-mode .tv-actions .button { white-space: nowrap; }
+.tv-mode .tv-footer { color: var(--muted); }
+.tv-mode #tv-room-label {
+  color: var(--text);
+  font-weight: 850;
+  letter-spacing: .035em;
+}
+.tv-mode #tv-last-update { color: var(--muted); }
+
+:root[data-theme="light"] .tv-mode .tv-live-status {
+  color: #14532d;
+  border-color: #86c99e;
+  background: #e8f7ed;
+}
+:root[data-theme="light"] .tv-mode #tv-room-label { color: #17212b; }
+:root[data-theme="light"] .tv-mode #tv-last-update { color: #526170; }
+
+@media (max-width: 760px) {
+  .tv-mode .topbar {
+    min-height: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 10px 0;
+  }
+  .tv-mode .brand-block { flex: 1 1 auto; }
+  .tv-mode .tv-actions {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    gap: 7px;
+  }
+  .tv-mode .tv-actions .button { min-height: 40px; padding: 8px 10px; font-size: 11px; }
+  .tv-mode .tv-footer { flex-wrap: wrap; }
+}
+@media (max-width: 390px) {
+  .tv-mode .tv-actions { gap: 6px; }
+  .tv-mode .tv-actions .button { min-height: 38px; padding: 7px 8px; font-size: 10px; }
+}
+
+/* Im Vollbild wird die Anzeige zum eigentlichen Bildschirm; Steuerelemente
+   erscheinen nur kurz bei Mausbewegung oder Berührung wieder. */
+.tv-mode.tv-fullscreen .app-shell {
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 0;
+}
+.tv-mode.tv-fullscreen .topbar,
+.tv-mode.tv-fullscreen .connection-strip,
+.tv-mode.tv-fullscreen .tv-footer {
+  display: none !important;
+}
+.tv-mode.tv-fullscreen #main-content {
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(8px, 1.8vh, 22px) clamp(8px, 1.5vw, 22px);
+}
+.tv-mode.tv-fullscreen .scoreboard {
+  min-height: 100%;
+  flex: 1 1 auto;
+  align-items: stretch;
+  gap: clamp(8px, 2vw, 32px);
+}
+.tv-mode.tv-fullscreen .team-card { min-height: min(91vh, 1000px); }
+.tv-mode.tv-fullscreen .topbar { display: none !important; }
+.tv-mode.tv-fullscreen.tv-controls-visible .topbar {
+  display: flex !important;
+  position: fixed;
+  z-index: 1000;
+  top: 0;
+  right: 0;
+  left: 0;
+  width: 100%;
+  min-height: 64px;
+  padding: 9px clamp(12px, 3vw, 42px);
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  box-shadow: 0 8px 28px rgba(0,0,0,.18);
+  backdrop-filter: blur(14px);
+}
