@@ -171,9 +171,12 @@ function fillSettingsForm() {
   $("setting-reset-zero").checked = settings.r0;
   $("setting-endless").checked = settings.endless;
   $("profile-name").value = tvMode ? "TV-Anzeige" : profile.name;
+  const canEditRoomSettings = !roomCode || isRoomOwner() || (meta.extendedMode && currentRole() === "deputy");
   $("settings-hint").textContent = roomCode
-    ? "Online: Die Änderungen werden für alle Teilnehmer gespeichert. Im einfachen Modus kann die Spielleitung die Einstellungen ändern."
-    : "Lokal: Die Einstellungen werden auf diesem Gerät gespeichert.";
+    ? (canEditRoomSettings
+        ? "Online: Team-Einstellungen werden für alle Teilnehmer übernommen. Dein persönliches Design bleibt nur auf diesem Gerät."
+        : "Du kannst deinen Anzeigenamen und dein persönliches Design ändern. Team-Einstellungen verwaltet die Spielleitung.")
+    : "Lokal: Einstellungen und persönliches Design werden auf diesem Gerät gespeichert.";
   $("series-name").value = meta.seriesName || "";
 }
 
