@@ -2,6 +2,7 @@ import { DEFAULT_SETTINGS, createInitialState, normalizeState } from "./scoring.
 
 const KEYS = Object.freeze({
   settings: "eisstock.settings.v2",
+  appearance: "eisstock.appearance.v1",
   profile: "eisstock.profile.v2",
   session: "eisstock.session.v2",
   localState: "eisstock.local-state.v2",
@@ -60,6 +61,21 @@ export function loadSettings() {
 
 export function saveSettings(settings) {
   return writeJson(KEYS.settings, { version: 2, value: settings });
+}
+
+export function loadAppearance() {
+  const stored = readJson(KEYS.appearance, null);
+  const backgroundColor = typeof stored?.backgroundColor === "string" && /^#[0-9a-f]{6}$/i.test(stored.backgroundColor)
+    ? stored.backgroundColor
+    : "#0b1118";
+  return { backgroundColor };
+}
+
+export function saveAppearance(appearance) {
+  const backgroundColor = typeof appearance?.backgroundColor === "string" && /^#[0-9a-f]{6}$/i.test(appearance.backgroundColor)
+    ? appearance.backgroundColor
+    : "#0b1118";
+  return writeJson(KEYS.appearance, { backgroundColor });
 }
 
 export function loadProfile() {
