@@ -148,7 +148,8 @@
         <label class="field"><span>3:0-Betrag (€)</span><input id="setting-pe3" type="number" min="0" max="9999" step="0.01"></label>
       </div>
       <div class="personal-appearance">
-        <div class="personal-appearance-copy"><strong>Persönliches Design</strong><span>Die Hintergrundfarbe gilt nur auf diesem Gerät und wird nicht mit anderen Spielern synchronisiert.</span></div>
+        <div class="personal-appearance-copy"><strong>Persönliches Design</strong><span>Darstellung und Hintergrund gelten nur auf diesem Gerät.</span></div>
+        <label class="field"><span>Darstellung</span><select id="setting-theme"><option value="dark">Dunkel</option><option value="light">Hell</option></select></label>
         <label class="field color-field"><span>Hintergrundfarbe</span><input id="setting-background-color" type="color" value="#0b1118"></label>
         <button class="button button-quiet" id="reset-background-color" type="button">Standard</button>
       </div>
@@ -163,7 +164,7 @@
     </section>
 
     <section class="dialog-section" id="section-online" data-section="online" hidden>
-      <label class="field"><span>Dein Name</span><input id="profile-name" maxlength="24" placeholder="Name für den Raum" autocomplete="nickname"></label>
+      <label class="field"><span>Dein Anzeigename</span><input id="profile-name" maxlength="24" placeholder="z. B. Thomas" autocomplete="nickname"></label>
       <div class="online-status-card" id="online-status-card">
         <strong id="online-status-title">Noch kein Online-Raum verbunden</strong>
         <span id="online-status-text">Du kannst lokal spielen oder einen Raum erstellen.</span>
@@ -187,7 +188,7 @@
             <button class="button button-quiet" id="show-qr-button" type="button">QR-Code</button>
           </div>
         </div>
-        <div class="member-heading"><strong>Teilnehmer</strong><span id="member-count">0 / 50</span></div>
+        <div class="member-heading"><strong>Teilnehmer</strong><span id="member-count">0 Teilnehmer</span></div>
         <ul class="member-list" id="member-list"></ul>
         <div class="advanced-entry" id="advanced-entry">
           <div><strong>Erweiterter Modus</strong><p>Rollen, Teams und Spielpause verwalten.</p></div>
@@ -213,7 +214,17 @@
           <label class="check-field"><input id="pause-game-checkbox" type="checkbox"><span>Spiel pausieren und Punkteingaben sperren</span></label>
           <button class="button button-secondary" id="transfer-owner-button" type="button">Spielleitung übertragen</button>
         </div>
-        <p class="form-hint">Rollen: Stellvertreter (Verwaltung), Schiedsrichter (Korrektur und Pause), Punktezähler (Punkte eintragen), Spieler (keine Eingaben), Zuschauer (nur Anzeige).</p>
+        <div class="role-help">
+          <strong>Was dürfen die Rollen?</strong>
+          <ul>
+            <li><b>Stellvertreter:</b> verwaltet Teilnehmer und Einstellungen, zählt und korrigiert Punkte.</li>
+            <li><b>Schiedsrichter:</b> zählt Punkte, korrigiert den Verlauf und kann das Spiel pausieren.</li>
+            <li><b>Punktezähler:</b> zählt für beide Teams, aber ohne Korrektur- oder Pausenrechte.</li>
+            <li><b>Spieler:</b> zählt nur für das zugeordnete Team A oder B.</li>
+            <li><b>Zuschauer:</b> sieht den Spielstand, kann aber nichts verändern.</li>
+          </ul>
+          <span>Die Teamzuordnung ist für die Rolle „Spieler“ wichtig. Für Punktezähler und Zuschauer ist sie nicht erforderlich.</span>
+        </div>
         <ul class="member-list role-list" id="role-list"></ul>
       </div>
       <div class="archive-block">
@@ -233,6 +244,7 @@
       <div><p class="eyebrow">Einladung</p><h2>QR-Code zum Beitreten</h2></div>
       <button class="icon-button" type="button" data-close-dialog="qr-dialog" aria-label="Schließen">×</button>
     </div>
+    <p class="qr-status form-hint" id="qr-status" aria-live="polite">QR-Code wird vorbereitet …</p>
     <div class="qr-wrap"><canvas id="qr-canvas" width="420" height="420" aria-label="Einladungs-QR-Code"></canvas></div>
     <div class="qr-room-code" id="qr-room-code"></div>
     <p class="form-hint">Scannen öffnet Eisstock und zeigt den Raumcode vor dem Beitritt an.</p>
@@ -261,6 +273,19 @@
     <div class="dialog-header"><div><p class="eyebrow">Einladung</p><h2>Einladung kopieren</h2></div><button class="icon-button" type="button" data-close-dialog="share-dialog" aria-label="Schließen">×</button></div>
     <label class="field"><span>Einladungstext</span><textarea id="share-text" rows="5" readonly></textarea></label>
     <div class="dialog-actions"><button class="button button-primary full-width" id="copy-invite-button" type="button">Einladung kopieren</button></div>
+  </dialog>
+
+  <dialog class="dialog compact-dialog" id="action-dialog">
+    <div class="dialog-header">
+      <div><p class="eyebrow">Eisstock</p><h2 id="action-dialog-title">Bestätigen</h2></div>
+      <button class="icon-button" type="button" id="action-dialog-close" aria-label="Schließen">×</button>
+    </div>
+    <p class="action-dialog-message" id="action-dialog-message"></p>
+    <label class="field action-choice-field" id="action-choice-field" hidden><span id="action-choice-label">Teilnehmer auswählen</span><select id="action-choice"></select></label>
+    <div class="dialog-actions action-dialog-actions">
+      <button class="button button-primary" type="button" id="action-dialog-confirm">Bestätigen</button>
+      <button class="button button-quiet" type="button" id="action-dialog-cancel">Abbrechen</button>
+    </div>
   </dialog>
 
   <dialog class="dialog compact-dialog" id="winner-dialog">
