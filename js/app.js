@@ -418,6 +418,18 @@ function formatPresence(memberUid) {
   return { text: "Status unbekannt", className: "" };
 }
 
+function getMemberDisplayName(memberUid, member) {
+  if (memberUid === uid) return profile.name || "Spieler";
+  // A previously cached owner UID can identify the old profile after the
+  // browser's anonymous Firebase identity has changed. Never display that
+  // stale account's old personal name again on this device.
+  const cachedOwnerUid = roomCode ? loadRoomCache(roomCode)?.meta?.ownerUid : "";
+  if (memberUid && memberUid === meta.ownerUid && memberUid !== uid && cachedOwnerUid === memberUid) {
+    return "Frühere Anmeldung";
+  }
+  return member?.name || "Spieler";
+}
+
 function renderMemberList() {
   const list = $("member-list");
   list.replaceChildren();
@@ -427,7 +439,7 @@ function renderMemberList() {
     item.className = "member-row";
     const name = document.createElement("span");
     name.className = "member-name";
-    const displayName = memberUid === uid ? (profile.name || "Spieler") : (member.name || "Spieler");
+    const displayName = getMemberDisplayName(memberUid, member);
     name.textContent = displayName;
     const role = document.createElement("span");
     role.className = "role-chip";
@@ -468,7 +480,7 @@ function renderRoleList() {
     item.className = "member-row";
     const name = document.createElement("span");
     name.className = "member-name";
-    const displayName = memberUid === uid ? (profile.name || "Spieler") : (member.name || "Spieler");
+    const displayName = getMemberDisplayName(memberUid, member);
     name.textContent = displayName;
     item.append(name);
 
