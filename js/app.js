@@ -937,13 +937,9 @@ async function resetSettings() {
 
 async function addStock(team, count) {
   if (!canScoreTeam(team)) {
-    if (roomCode && currentRole() === "player" && !["A", "B"].includes(currentMember()?.team)) {
-      showToast("Die Spielleitung muss dir zuerst Team A oder Team B zuordnen.");
-    } else if (roomCode && currentRole() === "player") {
-      showToast("Als Spieler kannst du nur für dein zugeordnetes Team zählen.");
-    } else {
-      showToast(tvMode ? "Die TV-Anzeige ist schreibgeschützt." : "Punkteingaben sind derzeit nicht freigegeben.");
-    }
+    showToast(tvMode
+      ? "Die TV-Anzeige ist schreibgeschützt."
+      : (meta.paused ? "Die Punkteingabe wurde von der Spielleitung pausiert." : "Punkteingaben sind derzeit nicht freigegeben."));
     return;
   }
   if ("vibrate" in navigator) navigator.vibrate(35);
