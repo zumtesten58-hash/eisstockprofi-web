@@ -303,8 +303,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .tv-mode .round-points { margin-top: 7px; font-size: clamp(32px, 5vw, 68px); }
 .tv-mode .score-separator { font-size: clamp(42px, 7vw, 100px); }
 .tv-mode #event-panel, .tv-mode #app-footer { display: none !important; }
-.tv-mode .score-controls { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; width: min(900px, 100%); margin: 16px auto 0; }
-.tv-mode .history-controls { display: flex !important; width: min(900px, 100%); margin: 10px auto 0; }
+.tv-mode .score-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; width: min(900px, 100%); margin: 16px auto 0; }
+.tv-mode .history-controls { width: min(900px, 100%); margin: 10px auto 0; }
 .tv-mode .stock-button { min-height: 50px; padding: 8px 12px; font-size: 14px; }
 .tv-footer { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0 0; color: #8398a9; font-size: 11px; }
 .tv-live-dot { display: inline-block; margin-right: 5px; background: var(--success); vertical-align: middle; }
