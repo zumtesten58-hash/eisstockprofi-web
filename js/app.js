@@ -73,6 +73,7 @@ let pendingJoinCode = "";
 let pendingJoinSwitchConfirmed = false;
 let joinConfirmationRequired = false;
 let joinInProgress = false;
+let invitationPromptDismissed = false;
 
 function showToast(message) {
   const toast = $("toast");
@@ -786,7 +787,7 @@ async function initializeOnline() {
         }
       });
 
-      if (initialJoinCode && !pendingJoinCode) {
+      if (initialJoinCode && !pendingJoinCode && !invitationPromptDismissed) {
         if (tvMode) {
           pendingJoinCode = initialJoinCode;
           pendingJoinSwitchConfirmed = false;
@@ -1753,6 +1754,7 @@ function wireEvents() {
     joinConfirmationRequired = false;
     pendingJoinCode = "";
     pendingJoinSwitchConfirmed = false;
+    invitationPromptDismissed = Boolean(initialJoinCode);
   });
   $("setting-background-color").addEventListener("input", event => {
     appearance = { ...appearance, backgroundColor: event.target.value };
@@ -1788,6 +1790,7 @@ function wireEvents() {
         joinConfirmationRequired = false;
         pendingJoinCode = "";
         pendingJoinSwitchConfirmed = false;
+        invitationPromptDismissed = Boolean(initialJoinCode);
       }
       closeDialog(button.dataset.closeDialog);
     });
@@ -1952,6 +1955,10 @@ async function boot() {
   }
   wireEvents();
   render();
+  if (!tvMode && initialJoinCode) {
+    $("join-code-input").value = initialJoinCode;
+    askJoinConfirmation(initialJoinCode);
+  }
   if (tvMode) {
     try { await requestWakeLock(); } catch { /* optional */ }
   }
