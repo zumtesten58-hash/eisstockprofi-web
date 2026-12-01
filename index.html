@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" href="icon.png">
   <link rel="apple-touch-icon" href="icon.png">
   <link rel="stylesheet" href="./css/styles.css">
-  <script defer src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
+  <script defer src="./js/vendor/qrcode.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
   <script type="module" src="./js/app.js"></script>
 </head>
@@ -166,7 +166,8 @@
     </section>
 
     <section class="dialog-section" id="section-online" data-section="online" hidden>
-      <label class="field"><span>Dein Anzeigename</span><input id="profile-name" maxlength="24" placeholder="z. B. Thomas" autocomplete="nickname"></label>
+      <label class="field"><span>Dein Anzeigename</span><input id="profile-name" maxlength="24" placeholder="z. B. Eisstock-Fan" autocomplete="nickname"></label>
+      <p class="form-hint">Verwende hier bitte einen Spitznamen statt deines echten Namens. Dein Klarname wird nicht benötigt.</p>
       <div class="online-status-card" id="online-status-card">
         <strong id="online-status-title">Noch kein Online-Raum verbunden</strong>
         <span id="online-status-text">Du kannst lokal spielen oder einen Raum erstellen.</span>
