@@ -88,6 +88,9 @@ export function createRoomService(db, uid) {
     // Alträume aus der V3-Version hatten noch keine Firebase-UID und keine Meta-Daten.
     // Der erste Benutzer der neuen Version übernimmt einmalig die technische Spielleitung.
     if (!roomMeta.ownerUid) {
+      if (viewer) {
+        throw new Error("Dieser ältere Raum hat noch keine Spielleitung. Öffne ihn zuerst normal und nicht im TV-Modus.");
+      }
       const ownerUidRef = ref(db, `${path(code)}/meta/ownerUid`);
       const ownerTransaction = await runTransaction(ownerUidRef, current => current || uid, { applyLocally: false });
       const claimedOwnerUid = ownerTransaction.snapshot.val();
@@ -113,9 +116,15 @@ export function createRoomService(db, uid) {
     // Backfill older rooms while their current owner is present.
     if (!roomMeta.creatorUid && roomMeta.ownerUid === uid) {
       const creatorRef = ref(db, `${path(code)}/meta/creatorUid`);
-      const creatorTransaction = await runTransaction(creatorRef, current => current || uid, { applyLocally: false });
-      roomMeta = { ...roomMeta, creatorUid: creatorTransaction.snapshot.val() || uid };
-      roomData.meta = roomMeta;
+      try {
+        const creatorTransaction = await runTransaction(creatorRef, current => current || uid, { applyLocally: false });
+        roomMeta = { ...roomMeta, creatorUid: creatorTransaction.snapshot.val() || uid };
+        roomData.meta = roomMeta;
+      } catch (error) {
+        // Legacy rooms remain usable even before the updated Database Rules
+        // have been published; isRoomCreator() then falls back to ownerUid.
+        console.warn("Creator-Information für alten Raum konnte noch nicht ergänzt werden:", error);
+      }
     }
 
     const members = roomData.members || {};
