@@ -46,15 +46,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 }
 .brand-block { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .brand-mark {
-  display: grid;
+  display: block;
   width: 42px;
   height: 42px;
-  place-items: center;
+  flex: 0 0 auto;
   border-radius: 13px;
-  color: #07131d;
-  background: linear-gradient(145deg, #9bdfff, #39a5d9);
-  font-size: 24px;
-  font-weight: 950;
+  object-fit: contain;
   box-shadow: 0 5px 16px rgba(0, 170, 230, .18);
 }
 .brand-name { font-size: 19px; font-weight: 850; letter-spacing: -.035em; }
@@ -137,10 +134,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .team-controls { min-width: 0; padding: 13px; border: 1px solid var(--line); border-radius: 17px; background: rgba(18, 28, 39, .88); }
 .controls-title { margin: 1px 0 10px; color: var(--team-a); font-size: 13px; font-weight: 850; }
 .team-controls-b .controls-title { color: var(--team-b); }
-.stock-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stock-grid { display: grid; grid-template-columns: 1fr; gap: 9px; }
 .stock-button {
-  min-height: 58px;
-  padding: 10px 6px;
+  min-height: 68px;
+  padding: 13px 10px;
   border: 1px solid var(--team-color);
   border-radius: 12px;
   color: #f4f8fc;
@@ -207,6 +204,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 3px; }
 .form-hint { margin: 0; color: #8093a4; font-size: 11px; line-height: 1.55; }
 .online-status-card { display: flex; flex-direction: column; gap: 5px; padding: 13px; border: 1px solid #2d4356; border-radius: 12px; background: #172635; }
+#online-create-join { display: grid; gap: 14px; }
+#online-create-join > .field { margin: 0; }
+#online-create-join > #create-room-button { width: 100%; min-height: 52px; white-space: normal; }
+#online-create-join > .join-row { margin-top: 1px; }
+.personal-appearance { display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, 140px) auto; align-items: end; gap: 10px; padding: 13px; border: 1px solid #2d4356; border-radius: 12px; background: #172635; }
+.personal-appearance-copy { display: flex; flex-direction: column; gap: 4px; }
+.personal-appearance-copy strong { color: #e8f0f6; font-size: 12px; }
+.personal-appearance-copy span { color: #96a9b8; font-size: 10px; line-height: 1.45; }
+.print-meta { display: none; }
 .online-status-card strong { font-size: 13px; }
 .online-status-card span { color: #96a9b8; font-size: 11px; line-height: 1.45; }
 .join-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 9px; }
@@ -300,8 +306,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .score-controls { gap: 7px; }
   .team-controls { padding: 9px; border-radius: 13px; }
   .controls-title { margin-bottom: 8px; font-size: 11px; }
-  .stock-grid { gap: 6px; }
-  .stock-button { min-height: 53px; padding: 7px 3px; font-size: 12px; }
+  .stock-grid { gap: 7px; }
+  .stock-button { min-height: 64px; padding: 10px 6px; font-size: 13px; }
   .history-controls { margin: 9px 0 15px; gap: 7px; }
   .history-controls .button { min-height: 44px; padding: 8px; font-size: 11px; }
   .event-panel { margin-top: 11px; padding: 12px; }
@@ -310,6 +316,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .dialog-section { padding: 14px 15px 17px; }
   .dialog-header { padding: 17px 16px 12px; }
   .room-code-actions { grid-template-columns: 1fr 1fr; }
+  .personal-appearance { grid-template-columns: minmax(0, 1fr) minmax(100px, 120px); }
+  .personal-appearance-copy { grid-column: 1 / -1; }
+  .personal-appearance > button { grid-column: 1 / -1; }
   .room-code-actions .button:last-child { grid-column: span 2; }
   .tv-mode .topbar { min-height: 59px; }
   .tv-mode .tv-actions { gap: 5px; }
@@ -338,18 +347,27 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .tv-mode .round-points { font-size: min(6vh, 38px); }
 }
 
+@page { size: A4 landscape; margin: 12mm; }
 @media print {
   :root { color-scheme: light; }
-  body { color: #111; background: #fff; }
-  .app-shell { width: 100%; padding: 0; }
+  html, body { width: 100%; min-height: 0; margin: 0; color: #111; background: #fff !important; }
+  body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .app-shell { width: 100%; min-height: 0; padding: 0; margin: 0; }
   .topbar, .connection-strip, .score-controls, .history-controls, .event-panel, .app-footer, .tv-footer, .toast { display: none !important; }
-  #main-content { display: block !important; }
-  .scoreboard { margin-top: 24mm; gap: 10mm; }
-  .team-card { min-height: 100mm; border: 2px solid #222; color: #111; background: #fff; }
-  .team-heading h2, .round-points { color: #111 !important; }
-  .game-score { font-size: 90pt; }
-  .points-label { color: #333; }
-  .score-separator { color: #111; }
+  #main-content { display: block !important; width: 100%; }
+  .print-meta { display: flex; align-items: center; gap: 7mm; margin: 0 0 10mm; padding: 0 0 5mm; border-bottom: 1px solid #cbd5df; color: #17212b; }
+  .print-meta img { width: 20mm; height: 20mm; object-fit: contain; }
+  .print-meta div { display: flex; flex-direction: column; gap: 2mm; }
+  .print-meta strong { font-size: 19pt; }
+  .print-meta span { color: #526170; font-size: 9pt; }
+  .scoreboard { grid-template-columns: minmax(0, 1fr) 12mm minmax(0, 1fr); gap: 5mm; margin: 0; page-break-inside: avoid; break-inside: avoid; }
+  .team-card { display: flex; min-height: 112mm; flex-direction: column; justify-content: center; padding: 8mm; border: 2px solid var(--team-color); border-radius: 5mm; color: #111; background: linear-gradient(150deg, color-mix(in srgb, var(--team-color) 14%, #fff), #fff 80%) !important; page-break-inside: avoid; break-inside: avoid; }
+  .team-heading h2 { color: var(--team-color) !important; font-size: 22pt; }
+  .team-indicator { background: var(--team-color) !important; }
+  .game-score { margin: 10mm 0 3mm; color: #101820; font-size: 110pt; }
+  .points-label { color: #526170; font-size: 9pt; }
+  .round-points { color: var(--team-color) !important; font-size: 30pt; }
+  .score-separator { color: #334155; font-size: 28pt; }
 }
 .tv-mode .team-card.winner-team { box-shadow: 0 0 0 2px var(--team-color), 0 0 38px color-mix(in srgb, var(--team-color) 28%, transparent); }
 .tv-mode #tv-room-label { color: #ffe19a; font-weight: 900; letter-spacing: .05em; }
