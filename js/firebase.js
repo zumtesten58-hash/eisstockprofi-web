@@ -1,4 +1,4 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import { getApp, getApps, initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
 import {
   browserLocalPersistence,
   getAuth,
@@ -20,7 +20,11 @@ export const firebaseConfig = {
 export async function connectFirebase({ viewer = false } = {}) {
   // Das TV-Fenster erhält eine eigene anonyme Identität, getrennt vom normalen
   // Browser-Login. Sie bleibt auf diesem Gerät stabil, ist aber keine Benutzerregistrierung.
-  const app = viewer ? initializeApp(firebaseConfig, "eisstock-tv-viewer") : initializeApp(firebaseConfig);
+  const appName = viewer ? "eisstock-tv-viewer" : "[DEFAULT]";
+  const existingApp = getApps().find(item => item.name === appName);
+  const app = existingApp || (viewer
+    ? initializeApp(firebaseConfig, appName)
+    : initializeApp(firebaseConfig));
   const auth = getAuth(app);
   await setPersistence(auth, browserLocalPersistence);
 
