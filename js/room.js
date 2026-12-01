@@ -47,6 +47,7 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
 
   async function createRoom({ name, settings, seriesName = "", initialState = createInitialState() }) {
     const cleanName = cleanPlayerName(name);
+    if (!cleanName) throw new Error("Ein Anzeigename ist erforderlich. Bitte gib einen Namen oder Spitznamen ein.");
     for (let attempt = 0; attempt < 8; attempt++) {
       const code = generateRoomCode();
       const createdAt = Date.now();
@@ -128,6 +129,7 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     const alreadyMember = Object.prototype.hasOwnProperty.call(members, uid);
 
     const cleanName = cleanPlayerName(name);
+    if (!cleanName) throw new Error("Ein Anzeigename ist erforderlich. Bitte gib einen Namen oder Spitznamen ein.");
     const defaultRole = viewer ? "viewer" : (roomMeta.extendedMode ? "player" : (roomMeta.ownerUid === uid ? "owner" : "member"));
     const memberTransaction = await runTransaction(memberRef(code), current => {
       if (current) {
