@@ -67,6 +67,7 @@ let lastRejectedQr = "";
 let ownerIdentityMismatchNotified = false;
 let lastWinnerDialogGameId = "";
 let cachedQrUrl = "";
+let qrLibraryPromise = null;
 let pendingJoinCode = "";
 let pendingJoinSwitchConfirmed = false;
 
@@ -1339,6 +1340,27 @@ async function copyRoomCode() {
   if (roomCode) await copyText(roomCode, "Raumcode kopiert.");
 }
 
+async async function ensureQrLibrary() {
+  if (typeof window.qrcode === "function") return window.qrcode;
+  if (!qrLibraryPromise) {
+    qrLibraryPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = new URL("./vendor/qrcode.js", import.meta.url).href;
+      script.async = true;
+      script.onload = () => {
+        if (typeof window.qrcode === "function") resolve(window.qrcode);
+        else reject(new Error("Die lokale QR-Bibliothek wurde geladen, stellt aber keine QR-Funktion bereit."));
+      };
+      script.onerror = () => reject(new Error("Die lokale QR-Bibliothek konnte nicht geladen werden."));
+      document.head.append(script);
+    }).catch(error => {
+      qrLibraryPromise = null;
+      throw error;
+    });
+  }
+  return qrLibraryPromise;
+}
+
 async function generateQr() {
   if (!roomCode) return showToast("Es ist kein Online-Raum geöffnet.");
   const url = inviteUrl(roomCode);
@@ -1350,25 +1372,20 @@ async function generateQr() {
     $("qr-status").textContent = "Der QR-Code kann in diesem Browser nicht gezeichnet werden.";
     return;
   }
+
   if (cachedQrUrl === url && canvas.dataset.ready === "true") {
     $("qr-status").textContent = "QR-Code ist bereit. Mit einem zweiten Gerät scannen.";
     return;
   }
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  context.fillStyle = "#ffffff";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  $("qr-status").textContent = "QR-Code wird erstellt …";
+
+  $("qr-status").textContent = "QR-Funktion wird geladen …";
   canvas.dataset.ready = "false";
-  if (typeof window.qrcode !== "function") {
-    $("qr-status").textContent = "Die lokale QR-Funktion ist nicht verfügbar. Bitte lade die App neu.";
-    showToast("QR-Funktion konnte nicht gestartet werden.");
-    return;
-  }
   try {
+    const createQr = await ensureQrLibrary();
     // Select the smallest QR version that fits the invitation URL with high error correction.
     let qr = null;
     for (let version = 1; version <= 40; version++) {
-      const candidate = window.qrcode(version, "H");
+      const candidate = createQr(version, "H");
       candidate.addData(url);
       try {
         candidate.make();
@@ -1383,6 +1400,7 @@ async function generateQr() {
     const moduleCount = qr.getModuleCount();
     const quietZone = 4;
     const moduleSize = canvas.width / (moduleCount + quietZone * 2);
+    context.clearRect(0, 0, canvas.width, canvas.height);
     context.fillStyle = "#ffffff";
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.fillStyle = "#09131d";
@@ -1401,11 +1419,11 @@ async function generateQr() {
     $("qr-status").textContent = "QR-Code ist bereit. Mit einem zweiten Gerät scannen.";
   } catch (error) {
     console.error(error);
+    canvas.dataset.ready = "false";
     $("qr-status").textContent = `QR-Code konnte nicht erstellt werden: ${error?.message || "unbekannter Fehler"}`;
     showToast("QR-Code konnte nicht erstellt werden.");
   }
 }
-
 function extractRoomCode(value) {
   const source = String(value || "").trim();
   try {
