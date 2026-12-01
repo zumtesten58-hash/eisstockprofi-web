@@ -856,10 +856,18 @@ async function saveSettingsAction() {
     saveAppearance(appearance);
     applyAppearance();
     if (roomCode) {
-      if (!isRoomOwner() && !(meta.extendedMode && ["owner", "deputy"].includes(currentRole()))) {
-        throw new Error("Nur die Spielleitung kann die Raumeinstellungen ändern.");
+      const canEditRoomSettings = isRoomOwner() || (meta.extendedMode && currentRole() === "deputy");
+      if (!canEditRoomSettings) {
+        profile = { name: cleanPlayerName($("profile-name").value) || profile.name };
+        if (profile.name) saveProfile(profile);
+        if (connected && service && currentMember() && profile.name) {
+          await service.updateMember(roomCode, uid, { name: profile.name });
+        }
+        closeDialog("settings-dialog");
+        showToast("Persönliches Design und Anzeigename gespeichert. Team-Einstellungen verwaltet die Spielleitung.");
+        return;
       }
-      if (!connected || !service) throw new Error("Zum Speichern muss der Raum online verbunden sein.");
+      if (!connected || !service) throw new Error("Team-Einstellungen können offline nicht gespeichert werden. Dein persönliches Design ist bereits lokal gespeichert.");
       await service.updateSettings(roomCode, next);
       settings = next;
       saveSettings(settings);
@@ -889,21 +897,28 @@ async function resetSettings() {
     confirmLabel: "Alles zurücksetzen"
   });
   if (!confirmed) return;
-  if (roomCode && (!connected || !service)) return showToast("Zum Zurücksetzen muss der Raum online verbunden sein.");
-  if (roomCode && !isRoomOwner() && !(meta.extendedMode && currentRole() === "deputy")) {
-    return showToast("Nur die Spielleitung darf Einstellungen ändern.");
-  }
   const defaults = { ...DEFAULT_SETTINGS };
   const defaultAppearance = { theme: "dark", backgroundColor: "#0b1118" };
+  appearance = defaultAppearance;
+  saveAppearance(appearance);
+  applyAppearance();
+  if (roomCode && !isRoomOwner() && !(meta.extendedMode && currentRole() === "deputy")) {
+    fillSettingsForm();
+    showToast("Persönliches Design zurückgesetzt. Team-Einstellungen kann nur die Spielleitung zurücksetzen.");
+    return;
+  }
+  if (roomCode && (!connected || !service)) {
+    fillSettingsForm();
+    showToast("Persönliches Design zurückgesetzt. Team-Einstellungen konnten offline nicht zurückgesetzt werden.");
+    return;
+  }
   try {
     if (roomCode) await service.updateSettings(roomCode, defaults);
     else saveSettings(defaults);
     settings = defaults;
-    appearance = defaultAppearance;
-    saveAppearance(appearance);
     fillSettingsForm();
     render();
-    showToast("Standardfarben, Darstellung und Hintergrund wurden wiederhergestellt.");
+    showToast("Teamfarben, Wertung und persönliches Design wurden auf Standard gesetzt.");
   } catch (error) {
     showToast(error.message || "Einstellungen konnten nicht zurückgesetzt werden.");
   }
