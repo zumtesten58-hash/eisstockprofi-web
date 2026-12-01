@@ -973,6 +973,8 @@ async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfi
   }
 
   if (roomCode && roomCode !== normalized && isRoomOwner()) {
+    if (pendingJoinCode === normalized) pendingJoinCode = "";
+    pendingJoinSwitchConfirmed = false;
     showToast("Als aktuelle Spielleitung musst du zuerst die Spielleitung übertragen oder den Raum löschen.");
     return;
   }
@@ -983,7 +985,11 @@ async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfi
       confirmLabel: "Raum wechseln",
       danger: true
     });
-    if (!confirmed) return;
+    if (!confirmed) {
+      if (pendingJoinCode === normalized) pendingJoinCode = "";
+      pendingJoinSwitchConfirmed = false;
+      return;
+    }
   }
 
   pendingJoinCode = normalized;
