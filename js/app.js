@@ -36,6 +36,8 @@ const initialJoinCode = normalizeRoomCode(query.get("join") || "");
 let settings = loadSettings();
 let appearance = loadAppearance();
 let onlineError = "";
+let onlineStatus = "starting";
+let onlineInitializationPromise = null;
 let profile = loadProfile();
 let session = loadSession();
 let roomCode = "";
@@ -221,6 +223,11 @@ function isRoomOwner() {
   return Boolean(roomCode && uid && meta.ownerUid === uid);
 }
 
+function isRoomCreator() {
+  const creatorUid = meta.creatorUid || meta.ownerUid;
+  return Boolean(roomCode && uid && creatorUid === uid);
+}
+
 function canManageRoom() {
   if (!roomCode || tvMode) return false;
   const role = currentRole();
@@ -393,16 +400,37 @@ function renderOnlinePanel() {
   $("online-room-controls").hidden = !active;
   $("room-code-value").textContent = roomCode || "----------";
   $("member-count").textContent = `${Object.keys(members).length} Teilnehmer`;
-  $("online-status-title").textContent = active
-    ? (connected ? `Verbunden mit Raum ${roomCode}` : `Raum ${roomCode} – offline`)
-    : "Noch kein Online-Raum verbunden";
-  $("online-status-text").textContent = active
-    ? (connected ? "Spielstand und Änderungen werden live synchronisiert." : "Du bleibst Mitglied. Sobald die Verbindung zurückkommt, wird synchronisiert.")
-    : "Du kannst lokal spielen oder einen Raum erstellen.";
+
+  if (active && connected) {
+    $("online-status-title").textContent = `Verbunden mit Raum ${roomCode}`;
+    $("online-status-text").textContent = "Spielstand und Änderungen werden live synchronisiert.";
+  } else if (active && onlineStatus === "error") {
+    $("online-status-title").textContent = "Online-Verbindung fehlgeschlagen";
+    $("online-status-text").textContent = onlineError || "Die Verbindung konnte nicht gestartet werden.";
+  } else if (active) {
+    $("online-status-title").textContent = `Raum ${roomCode} wird wiederverbunden`;
+    $("online-status-text").textContent = "Der zuletzt geöffnete Raum bleibt lokal sichtbar. Die App versucht, die Datenbankverbindung wiederherzustellen.";
+  } else if (onlineStatus === "starting" || onlineStatus === "connecting") {
+    $("online-status-title").textContent = "Online-Funktionen werden gestartet …";
+    $("online-status-text").textContent = "Firebase-Anmeldung und Datenbankverbindung werden vorbereitet.";
+  } else if (onlineStatus === "error") {
+    $("online-status-title").textContent = "Online-Verbindung fehlgeschlagen";
+    $("online-status-text").textContent = onlineError || "Firebase konnte nicht gestartet werden.";
+  } else if (connected) {
+    $("online-status-title").textContent = "Online bereit";
+    $("online-status-text").textContent = "Firebase ist verbunden. Du kannst einen Raum erstellen oder einem Raum beitreten.";
+  } else {
+    $("online-status-title").textContent = "Warte auf Datenbankverbindung …";
+    $("online-status-text").textContent = "Die Anmeldung ist vorbereitet. Sobald die Datenbank erreichbar ist, kannst du Räume erstellen und ihnen beitreten.";
+  }
+
+  $("online-retry-button").hidden = onlineStatus !== "error";
+  $("create-room-button").disabled = !(service && connected);
   $("advanced-entry").hidden = !active || meta.extendedMode || !isRoomOwner();
   $("advanced-mode-state").textContent = meta.extendedMode ? "Erweiterter Modus ist aktiv" : "Erweiterter Modus ist ausgeschaltet";
   $("room-admin-actions").hidden = !active;
-  $("delete-room-button").hidden = !isRoomOwner();
+  $("delete-room-button").hidden = !isRoomCreator();
+  $("room-delete-hint").hidden = isRoomCreator();
   $("leave-room-button").hidden = false;
   $("leave-room-button").textContent = isRoomOwner() ? "Spielleitung übertragen & verlassen" : "Raum verlassen";
   $("tv-mode-button").disabled = !connected;
@@ -509,20 +537,6 @@ function renderRoleList() {
       roleSelect.value = ["player", "scorer", "referee", "deputy", "viewer"].includes(member.role) ? member.role : "player";
       item.append(roleSelect);
 
-      const teamSelect = document.createElement("select");
-      teamSelect.className = "member-team-select";
-      teamSelect.setAttribute("aria-label", `Team von ${displayName}`);
-      teamSelect.dataset.memberUid = memberUid;
-      teamSelect.dataset.memberField = "team";
-      teamSelect.disabled = !canEdit;
-      for (const [value, label] of [["", "Kein Team"], ["A", settings.na], ["B", settings.nb]]) {
-        const option = document.createElement("option");
-        option.value = value;
-        option.textContent = label;
-        teamSelect.append(option);
-      }
-      teamSelect.value = ["A", "B"].includes(member.team) ? member.team : "";
-      item.append(teamSelect);
       if (canEdit) {
         const removeButton = document.createElement("button");
         removeButton.type = "button";
@@ -854,8 +868,10 @@ async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfi
     return;
   }
   try {
-    profile = { name };
-    saveProfile(profile);
+    if (!viewer) {
+      profile = { name };
+      saveProfile(profile);
+    }
     const previousRoom = roomCode && roomCode !== normalized ? roomCode : "";
     await service.joinRoom(normalized, name, { viewer });
     if (previousRoom) {
@@ -1050,14 +1066,10 @@ async function enableAdvancedMode() {
 }
 
 async function changeMemberField(memberUid, field, value) {
-  if (!canManageRoom()) return;
+  if (!canManageRoom() || field !== "role") return;
   try {
-    if (field === "team" && value) {
-      const count = Object.entries(members).filter(([id, member]) => id !== memberUid && member.team === value).length;
-      if (count >= 4) throw new Error(`Team ${value} hat bereits vier zugeordnete Spieler.`);
-    }
-    await service.updateMember(roomCode, memberUid, { [field]: value });
-    showToast("Teilnehmer aktualisiert.");
+    await service.updateMember(roomCode, memberUid, { role: value });
+    showToast("Teilnehmerrolle aktualisiert.");
   } catch (error) {
     reportOnlineError(error);
     renderRoleList();
@@ -1163,10 +1175,17 @@ async function leaveRoom() {
 }
 
 async function deleteCurrentRoom() {
-  if (!isRoomOwner() || !service) return;
+  if (!isRoomCreator()) {
+    showToast("Nur der ursprüngliche Raumersteller darf diesen Raum löschen.");
+    return;
+  }
+  if (!service || !connected) {
+    showToast("Zum Löschen muss die Datenbankverbindung aktiv sein.");
+    return;
+  }
   const confirmed = await askActionDialog({
     title: "Raum endgültig löschen?",
-    message: `Raum ${roomCode} und alle zugehörigen Daten werden dauerhaft gelöscht. Das kann nicht rückgängig gemacht werden.`,
+    message: `Raum ${roomCode} und alle zugehörigen Daten werden dauerhaft gelöscht. Nur der ursprüngliche Raumersteller kann das bestätigen. Das kann nicht rückgängig gemacht werden.`,
     confirmLabel: "Endgültig löschen",
     danger: true
   });
@@ -1193,6 +1212,11 @@ function inviteUrl(code = roomCode, viewer = false) {
 function inviteText() {
   const url = inviteUrl(roomCode);
   return `Komm in meinen Eisstock-Raum!\nRaumcode: ${roomCode}\nHier beitreten: ${url}`;
+}
+
+async function copyTvInviteLink() {
+  if (!roomCode) return;
+  await copyText(inviteUrl(roomCode, true), "TV-Link kopiert. Öffne ihn im Browser des Smart-TVs.");
 }
 
 async function shareRoom() {
@@ -1238,13 +1262,17 @@ async function generateQr() {
   $("qr-room-code").textContent = roomCode;
   const canvas = $("qr-canvas");
   const context = canvas.getContext("2d");
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  context.fillStyle = "#ffffff";
-  context.fillRect(0, 0, canvas.width, canvas.height);
+  if (!context) {
+    $("qr-status").textContent = "Der QR-Code kann in diesem Browser nicht gezeichnet werden.";
+    return;
+  }
   if (cachedQrUrl === url && canvas.dataset.ready === "true") {
     $("qr-status").textContent = "QR-Code ist bereit. Mit einem zweiten Gerät scannen.";
     return;
   }
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
   $("qr-status").textContent = "QR-Code wird erstellt …";
   canvas.dataset.ready = "false";
   if (typeof window.qrcode !== "function") {
@@ -1563,6 +1591,7 @@ function wireEvents() {
   $("save-settings-button").addEventListener("click", saveSettingsAction);
   $("defaults-button").addEventListener("click", resetSettings);
   $("create-room-button").addEventListener("click", createOnlineRoom);
+  $("online-retry-button").addEventListener("click", () => initializeOnline());
   $("join-room-button").addEventListener("click", () => joinRoomByCode($("join-code-input").value));
   const normalizeCodeInput = event => {
     const value = event.target.value;
@@ -1576,6 +1605,7 @@ function wireEvents() {
   $("copy-invite-link-button").addEventListener("click", async () => {
     if (roomCode) await copyText(inviteUrl(roomCode), "Einladungslink kopiert.");
   });
+  $("copy-tv-link-button").addEventListener("click", copyTvInviteLink);
   $("show-qr-button").addEventListener("click", generateQr);
   $("tv-qr-button").addEventListener("click", generateQr);
   $("qr-share-button").addEventListener("click", shareRoom);
