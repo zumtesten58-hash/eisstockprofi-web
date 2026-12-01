@@ -1340,7 +1340,7 @@ async function copyRoomCode() {
   if (roomCode) await copyText(roomCode, "Raumcode kopiert.");
 }
 
-async async function ensureQrLibrary() {
+async function ensureQrLibrary() {
   if (typeof window.qrcode === "function") return window.qrcode;
   if (!qrLibraryPromise) {
     qrLibraryPromise = new Promise((resolve, reject) => {
