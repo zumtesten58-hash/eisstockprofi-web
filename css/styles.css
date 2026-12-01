@@ -400,7 +400,6 @@ html, body { scrollbar-width: none; }
   .score-separator { color: #334155; font-size: 28pt; }
 }
 .tv-mode .team-card.winner-team { box-shadow: 0 0 0 2px var(--team-color), 0 0 38px color-mix(in srgb, var(--team-color) 28%, transparent); }
-.tv-mode #tv-room-label { color: #ffe19a; font-weight: 900; letter-spacing: .05em; }
 
 
 
@@ -514,18 +513,20 @@ html, body { scrollbar-width: none; }
   flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 18px;
+  gap: clamp(12px, 2vw, 22px);
 }
-.tv-mode .brand-block { flex: 0 0 auto; }
+.tv-mode .brand-block { flex: 0 0 auto; min-width: max-content; }
 .tv-mode .tv-actions {
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
+.tv-mode .tv-live-status { margin-right: 2px; }
+.tv-mode .tv-actions .button { flex: 0 0 auto; }
 .tv-live-status {
   display: inline-flex;
   flex: 0 0 auto;
@@ -590,8 +591,8 @@ html, body { scrollbar-width: none; }
   .tv-mode .tv-actions .button { min-height: 38px; padding: 7px 8px; font-size: 10px; }
 }
 
-/* Im Vollbild wird die Anzeige zum eigentlichen Bildschirm; Steuerelemente
-   erscheinen nur kurz bei Mausbewegung oder Berührung wieder. */
+/* Im Vollbild bleibt ausschließlich der Spielstand sichtbar. Die Ansicht
+   wird über Esc beendet; Kopfzeile und Einladungsaktionen bleiben ausgeblendet. */
 .tv-mode.tv-fullscreen .app-shell {
   width: 100%;
   min-height: 100vh;
@@ -600,7 +601,11 @@ html, body { scrollbar-width: none; }
 }
 .tv-mode.tv-fullscreen .topbar,
 .tv-mode.tv-fullscreen .connection-strip,
-.tv-mode.tv-fullscreen .tv-footer {
+.tv-mode.tv-fullscreen .tv-footer,
+.tv-mode.tv-fullscreen .score-controls,
+.tv-mode.tv-fullscreen .history-controls,
+.tv-mode.tv-fullscreen .event-panel,
+.tv-mode.tv-fullscreen .app-footer {
   display: none !important;
 }
 .tv-mode.tv-fullscreen #main-content {
@@ -610,28 +615,24 @@ html, body { scrollbar-width: none; }
   flex: 1 1 auto;
   flex-direction: column;
   justify-content: center;
-  padding: clamp(8px, 1.8vh, 22px) clamp(8px, 1.5vw, 22px);
+  padding: clamp(8px, 1.5vh, 22px) clamp(8px, 1.5vw, 22px);
 }
 .tv-mode.tv-fullscreen .scoreboard {
-  min-height: 100%;
+  display: grid;
+  width: 100%;
+  min-height: 96vh;
+  min-height: 96dvh;
   flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) clamp(14px, 2vw, 40px) minmax(0, 1fr);
   align-items: stretch;
   gap: clamp(8px, 2vw, 32px);
+  margin: 0;
 }
-.tv-mode.tv-fullscreen .team-card { min-height: min(91vh, 1000px); }
-.tv-mode.tv-fullscreen .topbar { display: none !important; }
-.tv-mode.tv-fullscreen.tv-controls-visible .topbar {
-  display: flex !important;
-  position: fixed;
-  z-index: 1000;
-  top: 0;
-  right: 0;
-  left: 0;
-  width: 100%;
-  min-height: 64px;
-  padding: 9px clamp(12px, 3vw, 42px);
-  border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
-  box-shadow: 0 8px 28px rgba(0,0,0,.18);
-  backdrop-filter: blur(14px);
+.tv-mode.tv-fullscreen .team-card {
+  height: 92vh;
+  height: 92dvh;
+  min-height: 0;
+  justify-content: center;
 }
+.tv-mode.tv-fullscreen .game-score { font-size: clamp(110px, 24vw, 420px); }
+.tv-mode.tv-fullscreen .round-points { font-size: clamp(34px, 5vw, 82px); }
