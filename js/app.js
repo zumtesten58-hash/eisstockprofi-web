@@ -1,1 +1,1380 @@
+import { connectFirebase } from "./firebase.js";
+import { createRoomService, normalizeRoomCode, cleanPlayerName } from "./room.js";
+import {
+  DEFAULT_SETTINGS,
+  applyStock,
+  createInitialState,
+  getWinningAmount,
+  getWinner,
+  moveHistory,
+  normalizeState,
+  resetState
+} from "./scoring.js";
+import {
+  addLocalArchive,
+  clearSession,
+  loadLocalArchive,
+  loadLocalState,
+  loadProfile,
+  loadRoomCache,
+  loadSession,
+  loadSettings,
+  saveLocalState,
+  saveProfile,
+  saveRoomCache,
+  saveSession,
+  saveSettings
+} from "./storage.js";
+
+const $ = id => document.getElementById(id);
+const query = new URLSearchParams(location.search);
+const tvMode = query.get("tv") === "1";
+const initialJoinCode = normalizeRoomCode(query.get("join") || "");
+
+let settings = loadSettings();
+let profile = loadProfile();
+let session = loadSession();
+let roomCode = "";
+let state = loadLocalState();
+let localArchive = loadLocalArchive();
+let remoteArchive = {};
+let meta = {};
+let members = {};
+let presence = {};
+let service = null;
+let uid = "";
+let connected = false;
+let membershipEnsuredCode = "";
+let roomUnsubscribe = null;
+let connectionUnsubscribe = null;
+let scannerStream = null;
+let scannerFrame = 0;
+let scannerDetector = null;
+let scannerCanvas = document.createElement("canvas");
+let scannerContext = scannerCanvas.getContext("2d", { willReadFrequently: true });
+let scannerRunning = false;
+let wakeLock = null;
+let toastTimeout = 0;
+let lastWinnerDialogGameId = "";
+let cachedQrUrl = "";
+let pendingJoinCode = "";
+let pendingJoinSwitchConfirmed = false;
+
+function showToast(message) {
+  const toast = $("toast");
+  toast.textContent = message;
+  toast.classList.add("visible");
+  window.clearTimeout(toastTimeout);
+  toastTimeout = window.setTimeout(() => toast.classList.remove("visible"), 2600);
+}
+
+function showDialog(id) {
+  const dialog = $(id);
+  if (!dialog) return;
+  if (typeof dialog.showModal === "function") {
+    if (!dialog.open) dialog.showModal();
+  } else {
+    dialog.setAttribute("open", "");
+  }
+}
+
+function closeDialog(id) {
+  const dialog = $(id);
+  if (!dialog) return;
+  if (typeof dialog.close === "function" && dialog.open) dialog.close();
+  else dialog.removeAttribute("open");
+}
+
+function showSettings(tab = "general") {
+  if (tvMode) return;
+  fillSettingsForm();
+  setSettingsTab(tab);
+  showDialog("settings-dialog");
+}
+
+function setSettingsTab(tab) {
+  document.querySelectorAll("[data-tab]").forEach(button => {
+    const active = button.dataset.tab === tab;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", String(active));
+  });
+  document.querySelectorAll("[data-section]").forEach(section => {
+    section.hidden = section.dataset.section !== tab;
+  });
+}
+
+function fillSettingsForm() {
+  $("setting-name-a").value = settings.na;
+  $("setting-name-b").value = settings.nb;
+  $("setting-color-a").value = settings.ca;
+  $("setting-color-b").value = settings.cb;
+  $("setting-p1").value = settings.p1;
+  $("setting-pn").value = settings.pn;
+  $("setting-pw").value = settings.pw;
+  $("setting-pe").value = settings.pe;
+  $("setting-pe3").value = settings.pe3;
+  $("setting-reset-zero").checked = settings.r0;
+  $("setting-endless").checked = settings.endless;
+  $("profile-name").value = tvMode ? "TV-Anzeige" : profile.name;
+  $("settings-hint").textContent = roomCode
+    ? "Online: Die Änderungen werden für alle Teilnehmer gespeichert. Im einfachen Modus kann die Spielleitung die Einstellungen ändern."
+    : "Lokal: Die Einstellungen werden auf diesem Gerät gespeichert.";
+  $("series-name").value = meta.seriesName || "";
+}
+
+function validateSettingsForm() {
+  const next = {
+    na: cleanPlayerName($("setting-name-a").value) || "Team A",
+    nb: cleanPlayerName($("setting-name-b").value) || "Team B",
+    ca: $("setting-color-a").value,
+    cb: $("setting-color-b").value,
+    p1: Number($("setting-p1").value),
+    pn: Number($("setting-pn").value),
+    pw: Number($("setting-pw").value),
+    pe: Number($("setting-pe").value),
+    pe3: Number($("setting-pe3").value),
+    r0: $("setting-reset-zero").checked,
+    endless: $("setting-endless").checked
+  };
+  if (![next.p1, next.pn, next.pw].every(value => Number.isInteger(value) && value >= 1 && value <= 1000)) {
+    throw new Error("Punktewerte müssen ganze Zahlen zwischen 1 und 1000 sein.");
+  }
+  if (![next.pe, next.pe3].every(value => Number.isFinite(value) && value >= 0 && value <= 9999)) {
+    throw new Error("Die Beträge müssen zwischen 0 und 9999 Euro liegen.");
+  }
+  if (![next.ca, next.cb].every(value => /^#[0-9a-f]{6}$/i.test(value))) {
+    throw new Error("Bitte gültige Teamfarben auswählen.");
+  }
+  if (next.na.length > 24 || next.nb.length > 24) throw new Error("Teamnamen dürfen maximal 24 Zeichen haben.");
+  return next;
+}
+
+function currentMember() {
+  return uid ? members[uid] || null : null;
+}
+
+function currentRole() {
+  return tvMode ? "viewer" : (currentMember()?.role || (roomCode ? "member" : "owner"));
+}
+
+function isRoomOwner() {
+  return Boolean(roomCode && uid && meta.ownerUid === uid);
+}
+
+function canManageRoom() {
+  if (!roomCode || tvMode) return false;
+  const role = currentRole();
+  return meta.extendedMode ? ["owner", "deputy"].includes(role) : isRoomOwner();
+}
+
+function canScore() {
+  if (tvMode || (state.win && !settings.endless)) return false;
+  if (!roomCode) return true;
+  if (!connected || meta.paused) return false;
+  if (!meta.extendedMode) return currentRole() !== "viewer";
+  return ["owner", "deputy", "referee", "scorer"].includes(currentRole());
+}
+
+function canCorrect() {
+  if (tvMode || meta.paused) return false;
+  if (!roomCode) return true;
+  if (!connected) return false;
+  if (!meta.extendedMode) return currentRole() !== "viewer";
+  return ["owner", "deputy", "referee"].includes(currentRole());
+}
+
+function canReset() {
+  if (tvMode || meta.paused) return false;
+  if (!roomCode) return true;
+  if (!connected) return false;
+  if (!meta.extendedMode) return currentRole() !== "viewer";
+  return ["owner", "deputy", "referee"].includes(currentRole());
+}
+
+function roleLabel(role) {
+  return ({
+    owner: "Spielleiter",
+    deputy: "Stellvertreter",
+    referee: "Schiedsrichter",
+    scorer: "Punktezähler",
+    player: "Spieler",
+    member: "Teilnehmer",
+    viewer: "Zuschauer"
+  })[role] || "Teilnehmer";
+}
+
+function render() {
+  $("team-name-a").textContent = settings.na;
+  $("team-name-b").textContent = settings.nb;
+  $("controls-title-a").textContent = settings.na;
+  $("controls-title-b").textContent = settings.nb;
+  $("game-score-a").textContent = state.ga;
+  $("game-score-b").textContent = state.gb;
+  $("round-points-a").textContent = state.pa;
+  $("round-points-b").textContent = state.pb;
+
+  document.documentElement.style.setProperty("--team-a", settings.ca);
+  document.documentElement.style.setProperty("--team-b", settings.cb);
+  $("team-card-a").style.setProperty("--team-color", settings.ca);
+  $("team-card-b").style.setProperty("--team-color", settings.cb);
+  $("team-card-a").style.borderColor = settings.ca;
+  $("team-card-b").style.borderColor = settings.cb;
+
+  const roomLabel = roomCode ? `ONLINE · ${roomCode}` : "LOKALER SPIELSTAND";
+  $("room-info").textContent = state.win && !settings.endless ? `${roomLabel} · BEENDET` : roomLabel;
+  $("connection-strip").classList.toggle("connected", Boolean(roomCode && connected));
+  $("connection-strip").classList.toggle("warning", Boolean(roomCode && !connected));
+  $("connection-dot").style.background = roomCode ? (connected ? "#43d39e" : "#f2bf59") : "#8797a6";
+  $("connection-label").textContent = roomCode
+    ? (connected ? "Online synchronisiert" : "Verbindung unterbrochen – Raum bleibt erhalten")
+    : "Lokaler Spielstand";
+  $("connection-extra").textContent = roomCode ? `${Object.keys(members).length} / 50 Teilnehmer` : "Nur auf diesem Gerät";
+
+  const scoreAllowed = canScore();
+  document.querySelectorAll(".stock-button").forEach(button => {
+    button.disabled = !scoreAllowed;
+  });
+  $("undo-button").disabled = !canCorrect() || state.hIdx <= 0;
+  $("redo-button").disabled = !canCorrect() || state.hIdx >= state.history.length - 1;
+  $("new-game-button").disabled = !canReset();
+  $("score-controls").hidden = tvMode;
+  $("history-controls").hidden = tvMode;
+  $("event-panel").hidden = tvMode;
+  $("app-footer").hidden = tvMode;
+  $("top-actions").hidden = tvMode;
+  $("tv-actions").hidden = !tvMode;
+  $("tv-footer").hidden = !tvMode;
+  const tvWinner = getWinner(state);
+  $("tv-room-label").textContent = state.win && !settings.endless
+    ? `SPIEL BEENDET · ${tvWinner === "A" ? settings.na : settings.nb} GEWINNT`
+    : (roomCode ? `Eisstock · Raum ${roomCode}` : "Eisstock · Lokale Anzeige");
+  $("tv-last-update").textContent = state.win && !settings.endless
+    ? `Endstand ${state.ga} : ${state.gb}`
+    : (state.updatedAt ? `Aktualisiert ${new Date(state.updatedAt).toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" })}` : "Warte auf Aktualisierung …");
+  $("team-card-a").classList.toggle("winner-team", Boolean(state.win && tvWinner === "A"));
+  $("team-card-b").classList.toggle("winner-team", Boolean(state.win && tvWinner === "B"));
+  $("tv-qr-button").disabled = !roomCode;
+  $("fullscreen-button").textContent = document.fullscreenElement ? "Vollbild beenden" : "Vollbild";
+
+  renderEventHistory();
+  renderOnlinePanel();
+  renderAdvancedPanel();
+  renderArchive();
+
+  if (state.win && !settings.endless) {
+    archiveFinishedGame();
+    if (!tvMode && lastWinnerDialogGameId !== state.gameId) {
+      lastWinnerDialogGameId = state.gameId;
+      showWinnerDialog();
+    }
+  }
+}
+
+function renderEventHistory() {
+  const list = $("event-list");
+  const events = Array.isArray(state.events) ? state.events.slice(-20) : [];
+  list.replaceChildren();
+  if (events.length === 0) {
+    const empty = document.createElement("li");
+    empty.className = "form-hint";
+    empty.textContent = "Noch keine Eintragungen vorhanden.";
+    list.append(empty);
+    return;
+  }
+  for (const event of events) {
+    const item = document.createElement("li");
+    item.className = "event-item";
+    const mark = document.createElement("span");
+    mark.className = "event-mark";
+    if (event.team === "B") mark.style.background = settings.cb;
+    if (event.team === "A") mark.style.background = settings.ca;
+    const label = document.createElement("span");
+    label.textContent = describeEvent(event);
+    const time = document.createElement("time");
+    time.textContent = Number.isFinite(event.at)
+      ? new Date(event.at).toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" })
+      : "";
+    item.append(mark, label, time);
+    list.append(item);
+  }
+}
+
+function describeEvent(event) {
+  const player = event.player ? `${event.player}: ` : "";
+  if (event.type === "stock") return `${player}${event.count} ${event.count === 1 ? "Stock" : "Stöcke"} für ${event.team === "A" ? settings.na : settings.nb}`;
+  if (event.type === "undo") return `${player}Eintrag korrigiert`;
+  if (event.type === "redo") return `${player}Korrektur wiederhergestellt`;
+  if (event.type === "new-game") return `${player}Neues Spiel gestartet`;
+  return `${player}Spielaktion`;
+}
+
+function renderOnlinePanel() {
+  const active = Boolean(roomCode);
+  $("online-create-join").hidden = active;
+  $("online-room-controls").hidden = !active;
+  $("room-code-value").textContent = roomCode || "----------";
+  $("member-count").textContent = `${Object.keys(members).length} / 50`;
+  $("online-status-title").textContent = active
+    ? (connected ? `Verbunden mit Raum ${roomCode}` : `Raum ${roomCode} – offline`)
+    : "Noch kein Online-Raum verbunden";
+  $("online-status-text").textContent = active
+    ? (connected ? "Spielstand und Änderungen werden live synchronisiert." : "Du bleibst Mitglied. Sobald die Verbindung zurückkommt, wird synchronisiert.")
+    : "Du kannst lokal spielen oder einen Raum erstellen.";
+  $("advanced-entry").hidden = !active || meta.extendedMode || !isRoomOwner();
+  $("advanced-mode-state").textContent = meta.extendedMode ? "Erweiterter Modus ist aktiv" : "Erweiterter Modus ist ausgeschaltet";
+  $("room-admin-actions").hidden = !active;
+  $("delete-room-button").hidden = !isRoomOwner();
+  $("leave-room-button").hidden = isRoomOwner();
+  $("tv-mode-button").disabled = !connected;
+  renderMemberList();
+}
+
+function formatPresence(memberUid) {
+  const value = presence[memberUid];
+  if (value?.connected) return { text: "online", className: "online" };
+  const time = Number(value?.lastSeen);
+  if (Number.isFinite(time) && Date.now() - time < 120000) return { text: "kurz getrennt", className: "grace" };
+  if (Number.isFinite(time)) return { text: "offline", className: "" };
+  return { text: "Status unbekannt", className: "" };
+}
+
+function renderMemberList() {
+  const list = $("member-list");
+  list.replaceChildren();
+  const entries = Object.entries(members).slice(0, 50);
+  for (const [memberUid, member] of entries) {
+    const item = document.createElement("li");
+    item.className = "member-row";
+    const name = document.createElement("span");
+    name.className = "member-name";
+    name.textContent = member.name || "Unbenannt";
+    const role = document.createElement("span");
+    role.className = "role-chip";
+    role.textContent = roleLabel(member.role);
+    const status = document.createElement("span");
+    const presenceState = formatPresence(memberUid);
+    status.className = `member-presence ${presenceState.className}`;
+    status.textContent = presenceState.text;
+    item.append(name, role, status);
+    if (memberUid === meta.ownerUid) {
+      const crown = document.createElement("span");
+      crown.textContent = "★";
+      crown.title = "Spielleitung";
+      crown.style.color = "#f4c76b";
+      item.append(crown);
+    }
+    list.append(item);
+  }
+}
+
+function renderAdvancedPanel() {
+  const active = Boolean(roomCode && meta.extendedMode);
+  $("advanced-controls").hidden = !active;
+  $("advanced-mode-state").textContent = active ? "Erweiterter Modus ist aktiv" : "Erweiterter Modus ist ausgeschaltet";
+  $("pause-game-checkbox").checked = Boolean(meta.paused);
+  $("pause-game-checkbox").disabled = !active || !["owner", "deputy", "referee"].includes(currentRole());
+  $("transfer-owner-button").disabled = !isRoomOwner() || Object.keys(members).length < 2;
+  renderRoleList();
+}
+
+function renderRoleList() {
+  const list = $("role-list");
+  list.replaceChildren();
+  const canEdit = canManageRoom();
+  for (const [memberUid, member] of Object.entries(members).slice(0, 50)) {
+    const item = document.createElement("li");
+    item.className = "member-row";
+    const name = document.createElement("span");
+    name.className = "member-name";
+    name.textContent = member.name || "Unbenannt";
+    item.append(name);
+
+    if (memberUid === meta.ownerUid) {
+      const ownerTag = document.createElement("span");
+      ownerTag.className = "role-chip";
+      ownerTag.textContent = "Spielleiter";
+      item.append(ownerTag);
+    } else {
+      const roleSelect = document.createElement("select");
+      roleSelect.dataset.memberUid = memberUid;
+      roleSelect.dataset.memberField = "role";
+      roleSelect.disabled = !canEdit;
+      const roleOptions = [
+        ["player", "Spieler"], ["scorer", "Punktezähler"], ["referee", "Schiedsrichter"],
+        ["deputy", "Stellvertreter"], ["viewer", "Zuschauer"]
+      ];
+      for (const [value, label] of roleOptions) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = label;
+        roleSelect.append(option);
+      }
+      roleSelect.value = ["player", "scorer", "referee", "deputy", "viewer"].includes(member.role) ? member.role : "player";
+      item.append(roleSelect);
+
+      const teamSelect = document.createElement("select");
+      teamSelect.dataset.memberUid = memberUid;
+      teamSelect.dataset.memberField = "team";
+      teamSelect.disabled = !canEdit;
+      for (const [value, label] of [["", "Kein Team"], ["A", settings.na], ["B", settings.nb]]) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = label;
+        teamSelect.append(option);
+      }
+      teamSelect.value = ["A", "B"].includes(member.team) ? member.team : "";
+      item.append(teamSelect);
+      if (canEdit) {
+        const removeButton = document.createElement("button");
+        removeButton.type = "button";
+        removeButton.className = "remove-member";
+        removeButton.dataset.removeMember = memberUid;
+        removeButton.textContent = "Entfernen";
+        item.append(removeButton);
+      }
+    }
+    list.append(item);
+  }
+}
+
+function combinedArchive() {
+  if (roomCode) return Object.values(remoteArchive || {}).sort((a, b) => (b.finishedAt || 0) - (a.finishedAt || 0));
+  return [...localArchive].sort((a, b) => (b.finishedAt || 0) - (a.finishedAt || 0));
+}
+
+function renderArchive() {
+  const archiveItems = combinedArchive();
+  $("archive-count").textContent = `${archiveItems.length} Spiele`;
+  $("stat-games").textContent = archiveItems.length;
+  $("stat-a-wins").textContent = archiveItems.filter(item => item.winner === "A").length;
+  $("stat-b-wins").textContent = archiveItems.filter(item => item.winner === "B").length;
+  const list = $("archive-list");
+  list.replaceChildren();
+  if (!archiveItems.length) {
+    const empty = document.createElement("p");
+    empty.className = "form-hint";
+    empty.textContent = "Abgeschlossene Spiele erscheinen hier.";
+    list.append(empty);
+    return;
+  }
+  archiveItems.slice(0, 8).forEach(item => {
+    const row = document.createElement("div");
+    row.className = "archive-item";
+    const teams = document.createElement("span");
+    teams.textContent = `${item.teamA || settings.na} ${item.score?.ga ?? 0} : ${item.score?.gb ?? 0} ${item.teamB || settings.nb}`;
+    const date = document.createElement("span");
+    date.textContent = Number.isFinite(item.finishedAt) ? new Date(item.finishedAt).toLocaleDateString("de-AT") : "";
+    row.append(teams, date);
+    list.append(row);
+  });
+}
+
+async function archiveFinishedGame() {
+  if (!state.win || !state.gameId || tvMode) return;
+  if (roomCode && meta.extendedMode && !["owner", "deputy", "referee", "scorer"].includes(currentRole())) return;
+  if (roomCode && !meta.extendedMode && currentRole() === "viewer") return;
+  const item = {
+    gameId: state.gameId,
+    seriesId: meta.seriesId || "local",
+    seriesName: meta.seriesName || "",
+    roomCode: roomCode || "",
+    startedAt: state.startedAt || Date.now(),
+    finishedAt: state.endedAt || state.updatedAt || Date.now(),
+    score: { ga: state.ga, gb: state.gb },
+    winner: getWinner(state) || "draw",
+    teamA: settings.na,
+    teamB: settings.nb
+  };
+  if (roomCode && service && connected) {
+    try {
+      await service.archiveFinishedGame(roomCode, state, meta, settings, members);
+    } catch (error) {
+      console.warn("Spielarchiv konnte nicht synchronisiert werden:", error);
+    }
+  } else if (!roomCode) {
+    localArchive = addLocalArchive(item);
+  }
+  renderArchive();
+}
+
+function showWinnerDialog() {
+  const winner = getWinner(state);
+  const winnerName = winner === "A" ? settings.na : settings.nb;
+  const amount = getWinningAmount(state, settings).toFixed(2);
+  const isTriple = (state.ga === 3 || state.gb === 3) && (state.ga === 0 || state.gb === 0);
+  $("winner-title").textContent = winner ? `${winnerName} gewinnt!` : "Spiel beendet";
+  $("winner-title").style.color = winner === "A" ? settings.ca : settings.cb;
+  $("winner-score").textContent = `${state.ga} : ${state.gb}`;
+  $("winner-payment").textContent = winner
+    ? `${winner === "A" ? settings.nb : settings.na} zahlt ${amount} €${isTriple ? " (3:0)" : ""}`
+    : "";
+  showDialog("winner-dialog");
+}
+
+function saveCurrentState() {
+  if (roomCode) {
+    saveRoomCache(roomCode, { state, settings, meta, cachedAt: Date.now() });
+  } else {
+    saveLocalState(state);
+  }
+}
+
+function updateConnectionStatus() {
+  render();
+}
+
+async function initializeOnline() {
+  if (tvMode && !profile.name) profile = { name: "TV-Anzeige" };
+  try {
+    const connection = await connectFirebase({ viewer: tvMode });
+    service = createRoomService(connection.db, connection.uid);
+    uid = connection.uid;
+    connectionUnsubscribe = service.watchConnection(async value => {
+      connected = value;
+      updateConnectionStatus();
+      if (!connected) return;
+      try {
+        if (pendingJoinCode && pendingJoinCode !== roomCode && profile.name) {
+          await joinRoomByCode(pendingJoinCode, { quiet: true, viewer: tvMode, switchConfirmed: true });
+          return;
+        }
+        if (pendingJoinCode === roomCode) {
+          pendingJoinCode = "";
+          pendingJoinSwitchConfirmed = false;
+        }
+        if (!roomCode) return;
+        const remoteRoom = await service.roomExists(roomCode);
+        if (!remoteRoom) { handleRoomDeleted(); return; }
+        if (membershipEnsuredCode !== roomCode) {
+          if (!profile.name) {
+            if (!tvMode) showSettings("online");
+            return;
+          }
+          await service.joinRoom(roomCode, profile.name, { viewer: tvMode });
+          membershipEnsuredCode = roomCode;
+        }
+        await service.setPresence(roomCode, true);
+      } catch (error) {
+        reportOnlineError(error);
+      }
+    });
+
+    if (initialJoinCode) {
+      pendingJoinCode = initialJoinCode;
+      if (!tvMode && !profile.name) {
+        $("join-code-input").value = initialJoinCode;
+        showSettings("online");
+      } else if (connected) {
+        await joinRoomByCode(initialJoinCode, { quiet: true, viewer: tvMode });
+      }
+    } else if (session.roomCode) {
+      const cache = loadRoomCache(session.roomCode);
+      if (cache?.state) state = normalizeState(cache.state);
+      if (cache?.settings) settings = { ...DEFAULT_SETTINGS, ...cache.settings };
+      activateRoom(session.roomCode, { alreadyJoined: false });
+    } else if (tvMode) {
+      showToast("Für den TV-Modus fehlt ein Raumcode.");
+    }
+  } catch (error) {
+    console.warn("Online-Funktionen nicht verfügbar:", error);
+    connected = false;
+    // Ein gespeicherter Online-Raum bleibt als Offline-Ansicht erkennbar.
+    // So werden Eingaben nicht versehentlich als lokales Spiel gespeichert.
+    if (!roomCode && session.roomCode) roomCode = session.roomCode;
+    updateConnectionStatus();
+    if (roomCode) showToast("Online-Verbindung nicht verfügbar. Der gespeicherte Raumstand bleibt schreibgeschützt sichtbar.");
+  }
+}
+
+function activateRoom(code, { alreadyJoined = false } = {}) {
+  const normalized = normalizeRoomCode(code);
+  if (!/^(?:[A-Z0-9]{6,12}|[A-Za-z0-9!_-]{8})$/.test(normalized)) throw new Error("Der Raumcode ist ungültig.");
+  if (roomUnsubscribe) roomUnsubscribe();
+  roomCode = normalized;
+  session = { roomCode };
+  saveSession(session);
+  membershipEnsuredCode = alreadyJoined ? normalized : "";
+  const cache = loadRoomCache(normalized);
+  if (cache?.state) state = normalizeState(cache.state);
+  if (cache?.settings) settings = { ...DEFAULT_SETTINGS, ...cache.settings };
+  if (cache?.meta) meta = cache.meta;
+  members = {};
+  presence = {};
+  remoteArchive = {};
+
+  if (service) {
+    roomUnsubscribe = service.subscribe(normalized, {
+      onMeta: value => { meta = value || {}; render(); },
+      onSettings: value => {
+        settings = { ...DEFAULT_SETTINGS, ...(value || {}) };
+        saveSettings(settings);
+        saveCurrentState();
+        render();
+      },
+      onState: value => {
+        if (!value) return;
+        state = normalizeState(value);
+        saveCurrentState();
+        render();
+      },
+      onMembers: value => { members = value || {}; render(); },
+      onPresence: value => { presence = value || {}; renderMemberList(); },
+      onArchive: value => { remoteArchive = value || {}; renderArchive(); },
+      onRoomMissing: () => handleRoomDeleted(),
+      onError: error => reportOnlineError(error)
+    });
+  }
+  render();
+  if (connected && service && profile.name && membershipEnsuredCode !== normalized) {
+    service.joinRoom(normalized, profile.name, { viewer: tvMode })
+      .then(() => { membershipEnsuredCode = normalized; return service.setPresence(normalized, true); })
+      .catch(reportOnlineError);
+  }
+}
+
+function handleRoomDeleted() {
+  if (!roomCode) return;
+  if (roomUnsubscribe) roomUnsubscribe();
+  roomUnsubscribe = null;
+  roomCode = "";
+  meta = {};
+  members = {};
+  presence = {};
+  remoteArchive = {};
+  membershipEnsuredCode = "";
+  clearSession();
+  session = { roomCode: "" };
+  const localCache = loadLocalState();
+  state = localCache;
+  showToast("Der Online-Raum wurde gelöscht.");
+  render();
+}
+
+function reportOnlineError(error) {
+  console.error(error);
+  const text = error?.message || "Unbekannter Fehler";
+  if (/PERMISSION_DENIED|permission_denied/i.test(text)) {
+    showToast("Firebase hat die Aktion abgelehnt. Bitte die Datenbankregeln prüfen.");
+  } else {
+    showToast(text.slice(0, 160));
+  }
+}
+
+async function createOnlineRoom() {
+  if (!service || !connected) return showToast("Keine Firebase-Verbindung. Bitte Verbindung prüfen.");
+  const name = cleanPlayerName($("profile-name").value);
+  if (!name) {
+    showToast("Bitte zuerst deinen Namen eingeben.");
+    $("profile-name").focus();
+    return;
+  }
+  profile = { name };
+  saveProfile(profile);
+  try {
+    const code = await service.createRoom({
+      name,
+      settings,
+      seriesName: $("series-name").value.trim(),
+      initialState: createInitialState(crypto.randomUUID())
+    });
+    membershipEnsuredCode = code;
+    activateRoom(code, { alreadyJoined: true });
+    await service.setPresence(code, true);
+    showToast(`Raum ${code} wurde erstellt.`);
+  } catch (error) {
+    reportOnlineError(error);
+  }
+}
+
+async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfirmed = false } = {}) {
+  if (!service) {
+    if (!quiet) showToast("Die Online-Funktionen sind noch nicht bereit.");
+    return;
+  }
+  const normalized = normalizeRoomCode(code);
+  if (!/^(?:[A-Z0-9]{6,12}|[A-Za-z0-9!_-]{8})$/.test(normalized)) {
+    showToast("Bitte einen gültigen Eisstock-Raumcode eingeben.");
+    return;
+  }
+  const name = viewer ? "TV-Anzeige" : cleanPlayerName($("profile-name").value || profile.name);
+  if (!name) {
+    pendingJoinCode = normalized;
+    $("join-code-input").value = normalized;
+    showSettings("online");
+    showToast("Bitte zuerst deinen Namen eingeben.");
+    return;
+  }
+  if (roomCode && roomCode !== normalized && isRoomOwner()) {
+    showToast("Als Spielleitung zuerst übertragen oder den bisherigen Raum löschen.");
+    return;
+  }
+  if (roomCode && roomCode !== normalized && !switchConfirmed && !confirm(`Du wechselst von Raum ${roomCode} zu ${normalized}. Deine Mitgliedschaft im bisherigen Raum wird beendet. Fortfahren?`)) return;
+
+  pendingJoinCode = normalized;
+  pendingJoinSwitchConfirmed = Boolean(roomCode && roomCode !== normalized) || switchConfirmed;
+  if (!connected) {
+    showToast("Warte auf Internetverbindung – der Beitritt wird danach versucht.");
+    return;
+  }
+  try {
+    profile = { name };
+    saveProfile(profile);
+    const previousRoom = roomCode && roomCode !== normalized ? roomCode : "";
+    await service.joinRoom(normalized, name, { viewer });
+    if (previousRoom) {
+      try { await service.leaveRoom(previousRoom); } catch (error) { console.warn("Vorheriger Raum konnte nicht vollständig verlassen werden:", error); }
+    }
+    membershipEnsuredCode = normalized;
+    activateRoom(normalized, { alreadyJoined: true });
+    await service.setPresence(normalized, true);
+    closeDialog("settings-dialog");
+    closeDialog("confirm-join-dialog");
+    pendingJoinCode = "";
+    pendingJoinSwitchConfirmed = false;
+    showToast(`Du bist Raum ${normalized} beigetreten.`);
+  } catch (error) {
+    reportOnlineError(error);
+  }
+}
+
+async function saveSettingsAction() {
+  try {
+    const next = validateSettingsForm();
+    if (roomCode) {
+      if (!isRoomOwner() && !(meta.extendedMode && ["owner", "deputy"].includes(currentRole()))) {
+        throw new Error("Nur die Spielleitung kann die Raumeinstellungen ändern.");
+      }
+      if (!connected || !service) throw new Error("Zum Speichern muss der Raum online verbunden sein.");
+      await service.updateSettings(roomCode, next);
+      settings = next;
+      saveSettings(settings);
+      const seriesName = $("series-name").value.trim().slice(0, 40);
+      if (isRoomOwner() || currentRole() === "deputy") await service.setMeta(roomCode, "seriesName", seriesName);
+    } else {
+      settings = next;
+      saveSettings(settings);
+      render();
+    }
+    profile = { name: cleanPlayerName($("profile-name").value) || profile.name };
+    if (profile.name) saveProfile(profile);
+    if (roomCode && profile.name && service && connected && currentMember()) {
+      await service.updateMember(roomCode, uid, { name: profile.name });
+    }
+    closeDialog("settings-dialog");
+    showToast("Einstellungen gespeichert.");
+  } catch (error) {
+    showToast(error.message || "Einstellungen konnten nicht gespeichert werden.");
+  }
+}
+
+async function resetSettings() {
+  if (!confirm("Alle Einstellungen auf die Standardwerte zurücksetzen?")) return;
+  if (roomCode && (!connected || !service)) return showToast("Zum Zurücksetzen muss der Raum online verbunden sein.");
+  if (roomCode && !isRoomOwner() && !(meta.extendedMode && currentRole() === "deputy")) {
+    return showToast("Nur die Spielleitung darf Einstellungen ändern.");
+  }
+  const defaults = { ...DEFAULT_SETTINGS };
+  try {
+    if (roomCode) await service.updateSettings(roomCode, defaults);
+    else saveSettings(defaults);
+    settings = defaults;
+    fillSettingsForm();
+    render();
+    showToast("Standardeinstellungen wiederhergestellt.");
+  } catch (error) {
+    showToast(error.message || "Einstellungen konnten nicht zurückgesetzt werden.");
+  }
+}
+
+async function addStock(team, count) {
+  if (!canScore()) {
+    showToast(tvMode ? "Die TV-Anzeige ist schreibgeschützt." : "Punkteingaben sind derzeit nicht freigegeben.");
+    return;
+  }
+  if ("vibrate" in navigator) navigator.vibrate(35);
+  const eventId = crypto.randomUUID();
+  const timestamp = Date.now();
+  const actor = { uid, name: profile.name || currentMember()?.name || "Lokal" };
+  try {
+    if (roomCode) {
+      const latestSettings = await service.readSettings(roomCode);
+      if (latestSettings) settings = { ...DEFAULT_SETTINGS, ...latestSettings };
+      state = await service.transactState(roomCode, current => applyStock(current, team, count, settings, actor, eventId, timestamp));
+    } else {
+      state = applyStock(state, team, count, settings, actor, eventId, timestamp);
+      saveLocalState(state);
+    }
+    render();
+  } catch (error) {
+    reportOnlineError(error);
+  }
+}
+
+async function historyStep(direction) {
+  if (!canCorrect()) return showToast("Du hast keine Berechtigung für Korrekturen.");
+  const eventId = crypto.randomUUID();
+  const timestamp = Date.now();
+  const actor = { uid, name: profile.name || currentMember()?.name || "Lokal" };
+  try {
+    if (roomCode) {
+      state = await service.transactState(roomCode, current => moveHistory(current, direction, actor, eventId, timestamp));
+    } else {
+      const next = moveHistory(state, direction, actor, eventId, timestamp);
+      if (!next) return;
+      state = next;
+      saveLocalState(state);
+    }
+    render();
+  } catch (error) {
+    reportOnlineError(error);
+  }
+}
+
+async function newGame() {
+  if (!canReset()) return showToast("Du darfst kein neues Spiel starten.");
+  const hasScore = state.ga || state.gb || state.pa || state.pb;
+  if (hasScore && !state.win && !confirm("Aktuellen Spielstand verwerfen und ein neues Spiel starten?")) return;
+  const eventId = crypto.randomUUID();
+  const newGameId = crypto.randomUUID();
+  const timestamp = Date.now();
+  const actor = { uid, name: profile.name || currentMember()?.name || "Lokal" };
+  try {
+    if (roomCode) {
+      if (state.win) await service.archiveFinishedGame(roomCode, state, meta, settings, members);
+      state = await service.transactState(roomCode, current => resetState(current, actor, eventId, newGameId, timestamp));
+    } else {
+      state = resetState(state, actor, eventId, newGameId, timestamp);
+      saveLocalState(state);
+    }
+    lastWinnerDialogGameId = "";
+    closeDialog("winner-dialog");
+    render();
+  } catch (error) {
+    reportOnlineError(error);
+  }
+}
+
+async function enableAdvancedMode() {
+  if (!isRoomOwner() || !connected) return;
+  if (!confirm("Erweiterten Modus aktivieren? Danach erhalten neue Teilnehmer zunächst nur Spielerrechte. Rollen kannst du in diesem Menü vergeben.")) return;
+  try {
+    await service.setMeta(roomCode, "extendedMode", true);
+    const updates = Object.entries(members)
+      .filter(([memberUid, member]) => memberUid !== meta.ownerUid && member.role === "member")
+      .map(([memberUid]) => service.updateMember(roomCode, memberUid, { role: "player" }));
+    await Promise.all(updates);
+    showToast("Erweiterter Modus aktiviert.");
+  } catch (error) {
+    reportOnlineError(error);
+  }
+}
+
+async function changeMemberField(memberUid, field, value) {
+  if (!canManageRoom()) return;
+  try {
+    if (field === "team" && value) {
+      const count = Object.entries(members).filter(([id, member]) => id !== memberUid && member.team === value).length;
+      if (count >= 4) throw new Error(`Team ${value} hat bereits vier zugeordnete Spieler.`);
+    }
+    await service.updateMember(roomCode, memberUid, { [field]: value });
+    showToast("Teilnehmer aktualisiert.");
+  } catch (error) {
+    reportOnlineError(error);
+    renderRoleList();
+  }
+}
+
+async function removeRoomMember(memberUid) {
+  if (!canManageRoom() || memberUid === meta.ownerUid) return;
+  const member = members[memberUid];
+  if (!confirm(`${member?.name || "Diesen Teilnehmer"} aus dem Raum entfernen?`)) return;
+  try {
+    await service.removeMember(roomCode, memberUid);
+    showToast("Teilnehmer entfernt.");
+  } catch (error) {
+    reportOnlineError(error);
+  }
+}
+
+async function transferOwnership() {
+  if (!isRoomOwner()) return;
+  const candidates = Object.entries(members).filter(([memberUid]) => memberUid !== uid);
+  if (!candidates.length) return showToast("Es gibt keinen anderen Teilnehmer.");
+  const names = candidates.map(([, member]) => member.name || "Unbenannt");
+  const typed = prompt(`An wen soll die Spielleitung übertragen werden?\n\n${names.join("\n")}\n\nBitte den Namen exakt eingeben:`);
+  if (!typed) return;
+  const matches = candidates.filter(([, member]) => (member.name || "").toLowerCase() === typed.trim().toLowerCase());
+  if (matches.length !== 1) return showToast(matches.length ? "Der Name ist nicht eindeutig." : "Kein Teilnehmer mit diesem Namen gefunden.");
+  const [newOwnerUid] = matches[0];
+  if (!confirm(`Spielleitung an ${matches[0][1].name} übertragen?`)) return;
+  try {
+    await service.transferOwnership(roomCode, uid, newOwnerUid);
+    showToast("Spielleitung übertragen.");
+  } catch (error) {
+    reportOnlineError(error);
+  }
+}
+
+async function togglePause(paused) {
+  if (!roomCode || !["owner", "deputy", "referee"].includes(currentRole())) return;
+  try {
+    await service.setMeta(roomCode, "paused", Boolean(paused));
+    showToast(paused ? "Punkteingaben pausiert." : "Spiel fortgesetzt.");
+  } catch (error) {
+    reportOnlineError(error);
+  }
+}
+
+async function leaveRoom() {
+  if (!roomCode || !service) return;
+  if (isRoomOwner()) {
+    showToast("Als Spielleitung zuerst übertragen oder den Raum endgültig löschen.");
+    return;
+  }
+  if (!confirm("Möchtest du diesen Raum wirklich verlassen?")) return;
+  const oldCode = roomCode;
+  try {
+    await service.leaveRoom(oldCode);
+  } catch (error) {
+    console.warn("Austritt konnte nicht vollständig bestätigt werden:", error);
+  }
+  if (roomUnsubscribe) roomUnsubscribe();
+  roomUnsubscribe = null;
+  roomCode = "";
+  connected = Boolean(connected);
+  membershipEnsuredCode = "";
+  meta = {};
+  members = {};
+  presence = {};
+  remoteArchive = {};
+  clearSession();
+  state = loadLocalState();
+  settings = loadSettings();
+  closeDialog("settings-dialog");
+  render();
+  showToast("Du hast den Raum verlassen.");
+}
+
+async function deleteCurrentRoom() {
+  if (!isRoomOwner() || !service) return;
+  if (!confirm(`Raum ${roomCode} und alle zugehörigen Daten endgültig löschen?`)) return;
+  try {
+    await service.deleteRoom(roomCode);
+    handleRoomDeleted();
+    closeDialog("settings-dialog");
+    showToast("Raum gelöscht.");
+  } catch (error) {
+    reportOnlineError(error);
+  }
+}
+
+function inviteUrl(code = roomCode, viewer = false) {
+  const url = new URL(location.href);
+  url.search = "";
+  url.hash = "";
+  url.searchParams.set("join", code);
+  if (viewer) url.searchParams.set("tv", "1");
+  return url.toString();
+}
+
+function inviteText() {
+  const url = inviteUrl(roomCode);
+  return `Komm in meinen Eisstock-Raum!\nRaumcode: ${roomCode}\nHier beitreten: ${url}`;
+}
+
+async function shareRoom() {
+  if (!roomCode) return;
+  const message = inviteText();
+  const url = inviteUrl(roomCode);
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: "Eisstock-Einladung", text: `Komm in meinen Eisstock-Raum!\nRaumcode: ${roomCode}`, url });
+      return;
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+      console.warn("Native Teilen-Funktion nicht verfügbar:", error);
+    }
+  }
+  $("share-text").value = message;
+  showDialog("share-dialog");
+}
+
+async function copyText(text, successMessage) {
+  try {
+    if (navigator.clipboard?.writeText && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      showToast(successMessage);
+      return true;
+    }
+  } catch (error) {
+    console.warn("Clipboard API nicht verfügbar:", error);
+  }
+  $("share-text").value = text;
+  showDialog("share-dialog");
+  return false;
+}
+
+async function copyRoomCode() {
+  if (roomCode) await copyText(roomCode, "Raumcode kopiert.");
+}
+
+async function generateQr() {
+  if (!roomCode) return showToast("Es ist kein Online-Raum geöffnet.");
+  const url = inviteUrl(roomCode);
+  showDialog("qr-dialog");
+  $("qr-room-code").textContent = roomCode;
+  if (cachedQrUrl === url && $("qr-canvas").dataset.ready === "true") return;
+  if (!window.QRCode?.toCanvas) {
+    showToast("QR-Bibliothek konnte nicht geladen werden. Bitte Internetverbindung prüfen.");
+    return;
+  }
+  try {
+    await window.QRCode.toCanvas($("qr-canvas"), url, {
+      width: 420,
+      margin: 2,
+      errorCorrectionLevel: "H",
+      color: { dark: "#09131d", light: "#ffffff" }
+    });
+    cachedQrUrl = url;
+    $("qr-canvas").dataset.ready = "true";
+  } catch (error) {
+    console.error(error);
+    showToast("QR-Code konnte nicht erstellt werden.");
+  }
+}
+
+function extractRoomCode(value) {
+  const source = String(value || "").trim();
+  try {
+    const url = new URL(source);
+    if (url.origin !== location.origin) return "";
+    const currentPath = new URL(location.href).pathname.replace(/\/$/, "");
+    const scanPath = url.pathname.replace(/\/$/, "");
+    if (currentPath !== scanPath) return "";
+    return normalizeRoomCode(url.searchParams.get("join") || "");
+  } catch {
+    const code = normalizeRoomCode(source);
+    return /^[A-Z0-9]{6,12}$/.test(code) ? code : "";
+  }
+}
+
+function askJoinConfirmation(code) {
+  const normalized = extractRoomCode(code);
+  if (!normalized || !/^(?:[A-Z0-9]{6,12}|[A-Za-z0-9!_-]{8})$/.test(normalized)) {
+    showToast("Der QR-Code enthält keinen gültigen Eisstock-Raumcode.");
+    return;
+  }
+  pendingJoinCode = normalized;
+  $("detected-room-code").textContent = normalized;
+  showDialog("confirm-join-dialog");
+}
+
+async function startScanner() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    $("scanner-status").textContent = "Dieser Browser bietet keinen Kamerazugriff. Du kannst unten den Raumcode eingeben.";
+    showDialog("scanner-dialog");
+    return;
+  }
+  showDialog("scanner-dialog");
+  $("scanner-status").textContent = "Kamera wird gestartet …";
+  try {
+    scannerStream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
+    });
+    const video = $("scanner-video");
+    video.srcObject = scannerStream;
+    await video.play();
+    scannerDetector = "BarcodeDetector" in window ? new BarcodeDetector({ formats: ["qr_code"] }) : null;
+    if (!scannerDetector && typeof window.jsQR !== "function") {
+      $("scanner-status").textContent = "QR-Erkennung ist in diesem Browser nicht verfügbar. Bitte den Raumcode manuell eingeben.";
+      return;
+    }
+    scannerRunning = true;
+    $("scanner-status").textContent = "Kamera aktiv – QR-Code in den Rahmen halten.";
+    scanFrame();
+  } catch (error) {
+    console.warn("Kamerazugriff fehlgeschlagen:", error);
+    $("scanner-status").textContent = error?.name === "NotAllowedError"
+      ? "Kamerazugriff wurde nicht erlaubt. Du kannst unten den Raumcode manuell eingeben."
+      : "Kamera konnte nicht gestartet werden. Prüfe HTTPS und Kameraberechtigung oder gib den Raumcode ein.";
+    stopScanner(false);
+  }
+}
+
+async function scanFrame() {
+  if (!scannerRunning) return;
+  const video = $("scanner-video");
+  if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0) {
+    const width = Math.min(video.videoWidth, 800);
+    const height = Math.round(video.videoHeight * width / video.videoWidth);
+    scannerCanvas.width = width;
+    scannerCanvas.height = height;
+    scannerContext.drawImage(video, 0, 0, width, height);
+    try {
+      let decoded = "";
+      if (scannerDetector) {
+        const results = await scannerDetector.detect(scannerCanvas);
+        decoded = results?.[0]?.rawValue || "";
+      } else if (window.jsQR) {
+        const image = scannerContext.getImageData(0, 0, width, height);
+        decoded = window.jsQR(image.data, width, height, { inversionAttempts: "attemptBoth" })?.data || "";
+      }
+      if (decoded) {
+        const code = extractRoomCode(decoded);
+        if (code) {
+          stopScanner(true);
+          askJoinConfirmation(code);
+          return;
+        }
+      }
+    } catch (error) {
+      console.debug("QR-Scanversuch fehlgeschlagen:", error);
+    }
+  }
+  scannerFrame = requestAnimationFrame(scanFrame);
+}
+
+function stopScanner(close = false) {
+  scannerRunning = false;
+  if (scannerFrame) cancelAnimationFrame(scannerFrame);
+  scannerFrame = 0;
+  if (scannerStream) scannerStream.getTracks().forEach(track => track.stop());
+  scannerStream = null;
+  const video = $("scanner-video");
+  video.pause();
+  video.srcObject = null;
+  if (close) closeDialog("scanner-dialog");
+}
+
+async function enterTvMode() {
+  if (!roomCode) return;
+  const url = inviteUrl(roomCode, true);
+  const opened = window.open(url, "_blank");
+  if (!opened) showToast("Der Browser hat das neue Fenster blockiert. Bitte Pop-ups für diese Seite erlauben.");
+  else opened.opener = null;
+}
+
+async function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+    } else if (document.documentElement.requestFullscreen) {
+      await document.documentElement.requestFullscreen();
+      try { await screen.orientation?.lock?.("landscape"); } catch { /* Nicht von allen Geräten unterstützt. */ }
+      await requestWakeLock();
+    } else if (document.documentElement.webkitRequestFullscreen) {
+      document.documentElement.webkitRequestFullscreen();
+    } else {
+      showToast("Vollbild wird von diesem Browser nicht unterstützt.");
+    }
+  } catch (error) {
+    showToast("Vollbild konnte nicht aktiviert werden. Bitte Browser-Einstellung prüfen.");
+  }
+}
+
+async function requestWakeLock() {
+  if (!tvMode || !navigator.wakeLock?.request) return;
+  try { wakeLock = await navigator.wakeLock.request("screen"); } catch { wakeLock = null; }
+}
+
+async function exitTvMode() {
+  if (roomCode && service) {
+    try { await service.leaveRoom(roomCode); } catch { /* TV-Anzeige wird trotzdem geschlossen. */ }
+  }
+  const url = new URL(location.href);
+  url.search = "";
+  const code = roomCode || session.roomCode || "";
+  if (code) url.searchParams.set("join", code);
+  url.hash = "";
+  location.href = url.toString();
+}
+
+function exportResultImage() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1600;
+  canvas.height = 900;
+  const context = canvas.getContext("2d");
+  const gradient = context.createLinearGradient(0, 0, 1600, 900);
+  gradient.addColorStop(0, "#0b1118");
+  gradient.addColorStop(1, "#172635");
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = "#eaf4fb";
+  context.font = "800 44px system-ui, sans-serif";
+  context.fillText("Eisstock", 90, 100);
+  context.fillStyle = "#91a6b6";
+  context.font = "500 22px system-ui, sans-serif";
+  context.fillText(roomCode ? `Raum ${roomCode}` : "Lokales Spiel", 92, 140);
+
+  const panels = [
+    { x: 90, color: settings.ca, name: settings.na, score: state.ga, points: state.pa },
+    { x: 830, color: settings.cb, name: settings.nb, score: state.gb, points: state.pb }
+  ];
+  for (const panel of panels) {
+    context.fillStyle = "#111e2a";
+    context.strokeStyle = panel.color;
+    context.lineWidth = 6;
+    roundRect(context, panel.x, 215, 680, 500, 35);
+    context.fill();
+    context.stroke();
+    context.fillStyle = panel.color;
+    context.textAlign = "center";
+    context.font = "800 48px system-ui, sans-serif";
+    context.fillText(panel.name, panel.x + 340, 310, 600);
+    context.fillStyle = "#f5f8fb";
+    context.font = "900 210px system-ui, sans-serif";
+    context.fillText(String(panel.score), panel.x + 340, 535);
+    context.fillStyle = "#9eafbd";
+    context.font = "700 27px system-ui, sans-serif";
+    context.fillText(`PUNKTE  ${panel.points}`, panel.x + 340, 625);
+  }
+  context.textAlign = "center";
+  context.fillStyle = "#8fa5b5";
+  context.font = "500 18px system-ui, sans-serif";
+  context.fillText(new Date().toLocaleString("de-AT"), 800, 810);
+  canvas.toBlob(blob => {
+    if (!blob) return showToast("Bild konnte nicht erstellt werden.");
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `eisstock-${roomCode || "lokal"}-${Date.now()}.png`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }, "image/png");
+}
+
+function roundRect(context, x, y, width, height, radius) {
+  context.beginPath();
+  context.moveTo(x + radius, y);
+  context.arcTo(x + width, y, x + width, y + height, radius);
+  context.arcTo(x + width, y + height, x, y + height, radius);
+  context.arcTo(x, y + height, x, y, radius);
+  context.arcTo(x, y, x + width, y, radius);
+  context.closePath();
+}
+
+function wireEvents() {
+  $("settings-button").addEventListener("click", () => showSettings("general"));
+  $("new-game-button").addEventListener("click", newGame);
+  document.querySelectorAll(".stock-button").forEach(button => {
+    button.addEventListener("click", () => addStock(button.dataset.team, Number(button.dataset.count)));
+  });
+  $("undo-button").addEventListener("click", () => historyStep(-1));
+  $("redo-button").addEventListener("click", () => historyStep(1));
+  $("toggle-events-button").addEventListener("click", () => {
+    const list = $("event-list");
+    list.hidden = !list.hidden;
+    $("toggle-events-button").textContent = list.hidden ? "Anzeigen" : "Ausblenden";
+    $("toggle-events-button").setAttribute("aria-expanded", String(!list.hidden));
+  });
+  document.querySelectorAll("[data-close-dialog]").forEach(button => {
+    button.addEventListener("click", () => closeDialog(button.dataset.closeDialog));
+  });
+  document.querySelectorAll("[data-tab]").forEach(button => button.addEventListener("click", () => setSettingsTab(button.dataset.tab)));
+  $("save-settings-button").addEventListener("click", saveSettingsAction);
+  $("defaults-button").addEventListener("click", resetSettings);
+  $("create-room-button").addEventListener("click", createOnlineRoom);
+  $("join-room-button").addEventListener("click", () => joinRoomByCode($("join-code-input").value));
+  $("join-code-input").addEventListener("keydown", event => { if (event.key === "Enter") joinRoomByCode($("join-code-input").value); });
+  $("share-room-button").addEventListener("click", shareRoom);
+  $("copy-room-code-button").addEventListener("click", copyRoomCode);
+  $("copy-invite-link-button").addEventListener("click", async () => {
+    if (roomCode) await copyText(inviteUrl(roomCode), "Einladungslink kopiert.");
+  });
+  $("show-qr-button").addEventListener("click", generateQr);
+  $("tv-qr-button").addEventListener("click", generateQr);
+  $("qr-share-button").addEventListener("click", shareRoom);
+  $("scan-qr-button").addEventListener("click", startScanner);
+  $("close-scanner-button").addEventListener("click", () => { stopScanner(); closeDialog("scanner-dialog"); });
+  $("scanner-manual-join-button").addEventListener("click", () => {
+    const code = extractRoomCode($("scanner-manual-code").value);
+    if (code) { stopScanner(true); askJoinConfirmation(code); }
+    else showToast("Bitte einen gültigen Raumcode eingeben.");
+  });
+  $("confirm-join-button").addEventListener("click", () => joinRoomByCode(pendingJoinCode, { viewer: false }));
+  $("copy-invite-button").addEventListener("click", async () => {
+    const text = $("share-text").value;
+    try {
+      await navigator.clipboard.writeText(text);
+      closeDialog("share-dialog");
+      showToast("Einladung kopiert.");
+    } catch {
+      $("share-text").focus();
+      $("share-text").select();
+      showToast("Text markieren und kopieren.");
+    }
+  });
+  $("enable-advanced-button").addEventListener("click", enableAdvancedMode);
+  $("pause-game-checkbox").addEventListener("change", event => togglePause(event.target.checked));
+  $("transfer-owner-button").addEventListener("click", transferOwnership);
+  $("role-list").addEventListener("change", event => {
+    const uidValue = event.target.dataset.memberUid;
+    const field = event.target.dataset.memberField;
+    if (uidValue && field) changeMemberField(uidValue, field, event.target.value);
+  });
+  $("role-list").addEventListener("click", event => {
+    const uidValue = event.target.dataset.removeMember;
+    if (uidValue) removeRoomMember(uidValue);
+  });
+  $("leave-room-button").addEventListener("click", leaveRoom);
+  $("delete-room-button").addEventListener("click", deleteCurrentRoom);
+  $("tv-mode-button").addEventListener("click", enterTvMode);
+  $("fullscreen-button").addEventListener("click", toggleFullscreen);
+  $("exit-tv-button").addEventListener("click", exitTvMode);
+  $("winner-new-game-button").addEventListener("click", () => { closeDialog("winner-dialog"); newGame(); });
+  $("export-image-button").addEventListener("click", exportResultImage);
+  $("print-button").addEventListener("click", () => window.print());
+  $("profile-name").addEventListener("change", async event => {
+    const name = cleanPlayerName(event.target.value);
+    if (!name) return;
+    profile = { name };
+    saveProfile(profile);
+    if (roomCode && service && connected && currentMember()) {
+      try { await service.updateMember(roomCode, uid, { name }); } catch (error) { reportOnlineError(error); }
+    }
+  });
+  document.addEventListener("fullscreenchange", () => { $("fullscreen-button").textContent = document.fullscreenElement ? "Vollbild beenden" : "Vollbild"; });
+  document.addEventListener("visibilitychange", async () => {
+    if (!tvMode || document.visibilityState !== "visible") {
+      try { await wakeLock?.release(); } catch { /* ignorieren */ }
+      wakeLock = null;
+      return;
+    }
+    await requestWakeLock();
+  });
+  window.addEventListener("online", () => showToast("Internetverbindung verfügbar – Synchronisierung läuft."));
+  window.addEventListener("offline", () => showToast("Offline. Der Online-Raum bleibt bestehen."));
+  window.addEventListener("beforeunload", () => {
+    // Absichtlich KEIN remove(members/uid): Hintergrundbetrieb und kurze Trennungen
+    // dürfen keine Mitgliedschaft beenden. Firebase setzt nur presence auf offline.
+    stopScanner();
+    try { wakeLock?.release(); } catch { /* ignorieren */ }
+  });
+}
+
+async function boot() {
+  document.body.classList.toggle("tv-mode", tvMode);
+  if (!initialJoinCode && session.roomCode) {
+    roomCode = session.roomCode;
+    const cached = loadRoomCache(session.roomCode);
+    if (cached?.state) state = normalizeState(cached.state);
+    if (cached?.settings) settings = { ...DEFAULT_SETTINGS, ...cached.settings };
+    if (cached?.meta) meta = cached.meta;
+  }
+  if (tvMode) {
+    $("top-actions").hidden = true;
+    $("tv-actions").hidden = false;
+    profile = { name: "TV-Anzeige" };
+  }
+  wireEvents();
+  render();
+  if (tvMode) {
+    try { await requestWakeLock(); } catch { /* optional */ }
+  }
+  await initializeOnline();
+  render();
+}
+
+boot();
 
