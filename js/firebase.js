@@ -22,9 +22,24 @@ export async function connectFirebase({ viewer = false } = {}) {
   const app = viewer ? initializeApp(firebaseConfig, "eisstock-tv-viewer") : initializeApp(firebaseConfig);
   const auth = getAuth(app);
   await setPersistence(auth, browserLocalPersistence);
-  if (!auth.currentUser) await signInAnonymously(auth);
-  else if (!viewer) await auth.authStateReady?.();
-  if (!auth.currentUser) throw new Error("Die anonyme Anmeldung konnte nicht abgeschlossen werden.");
+
+  // Erst die Wiederherstellung aus browserLocalPersistence abwarten.
+  // Andernfalls kann currentUser vor dem Abschluss der Initialisierung noch
+  // null sein und unnötig eine neue anonyme UID erzeugt werden.
+  if (typeof auth.authStateReady === "function") {
+    await auth.authStateReady();
+  }
+
+  if (!auth.currentUser) {
+    await signInAnonymously(auth);
+    if (typeof auth.authStateReady === "function") {
+      await auth.authStateReady();
+    }
+  }
+
+  if (!auth.currentUser) {
+    throw new Error("Die anonyme Anmeldung konnte nicht abgeschlossen werden.");
+  }
   return {
     app,
     auth,
