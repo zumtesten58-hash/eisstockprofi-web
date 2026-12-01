@@ -14,12 +14,14 @@ import {
   addLocalArchive,
   clearSession,
   loadLocalArchive,
+  loadAppearance,
   loadLocalState,
   loadProfile,
   loadRoomCache,
   loadSession,
   loadSettings,
   saveLocalState,
+  saveAppearance,
   saveProfile,
   saveRoomCache,
   saveSession,
@@ -32,6 +34,8 @@ const tvMode = query.get("tv") === "1";
 const initialJoinCode = normalizeRoomCode(query.get("join") || "");
 
 let settings = loadSettings();
+let appearance = loadAppearance();
+let onlineError = "";
 let profile = loadProfile();
 let session = loadSession();
 let roomCode = "";
@@ -108,6 +112,7 @@ function fillSettingsForm() {
   $("setting-name-b").value = settings.nb;
   $("setting-color-a").value = settings.ca;
   $("setting-color-b").value = settings.cb;
+  $("setting-background-color").value = appearance.backgroundColor;
   $("setting-p1").value = settings.p1;
   $("setting-pn").value = settings.pn;
   $("setting-pw").value = settings.pw;
@@ -215,6 +220,18 @@ function render() {
 
   document.documentElement.style.setProperty("--team-a", settings.ca);
   document.documentElement.style.setProperty("--team-b", settings.cb);
+  applyBackgroundColor(appearance.backgroundColor);
+  $("print-meta").replaceChildren();
+  const printLogo = document.createElement("img");
+  printLogo.src = "./icon.png";
+  printLogo.alt = "";
+  const printDetails = document.createElement("div");
+  const printTitle = document.createElement("strong");
+  printTitle.textContent = "Eisstock · Spielstand";
+  const printSubtitle = document.createElement("span");
+  printSubtitle.textContent = `${roomCode ? `Online-Raum ${roomCode}` : "Lokales Spiel"} · ${new Date().toLocaleString("de-AT")}`;
+  printDetails.append(printTitle, printSubtitle);
+  $("print-meta").append(printLogo, printDetails);
   $("team-card-a").style.setProperty("--team-color", settings.ca);
   $("team-card-b").style.setProperty("--team-color", settings.cb);
   $("team-card-a").style.borderColor = settings.ca;
@@ -228,7 +245,7 @@ function render() {
   $("connection-label").textContent = roomCode
     ? (connected ? "Online synchronisiert" : "Verbindung unterbrochen – Raum bleibt erhalten")
     : "Lokaler Spielstand";
-  $("connection-extra").textContent = roomCode ? `${Object.keys(members).length} / 50 Teilnehmer` : "Nur auf diesem Gerät";
+  $("connection-extra").textContent = roomCode ? `${Object.keys(members).length} / 50 Teilnehmer` : (onlineError ? onlineError : "Nur auf diesem Gerät");
 
   const scoreAllowed = canScore();
   document.querySelectorAll(".stock-button").forEach(button => {
@@ -511,6 +528,12 @@ function showWinnerDialog() {
   showDialog("winner-dialog");
 }
 
+function applyBackgroundColor(color) {
+  const safeColor = /^#[0-9a-f]{6}$/i.test(String(color || "")) ? color : "#0b1118";
+  document.documentElement.style.setProperty("--bg", safeColor);
+  document.body.style.background = safeColor;
+}
+
 function saveCurrentState() {
   if (roomCode) {
     saveRoomCache(roomCode, { state, settings, meta, cachedAt: Date.now() });
@@ -577,12 +600,13 @@ async function initializeOnline() {
     }
   } catch (error) {
     console.warn("Online-Funktionen nicht verfügbar:", error);
+    onlineError = error?.message || "Firebase konnte nicht gestartet werden.";
     connected = false;
     // Ein gespeicherter Online-Raum bleibt als Offline-Ansicht erkennbar.
     // So werden Eingaben nicht versehentlich als lokales Spiel gespeichert.
     if (!roomCode && session.roomCode) roomCode = session.roomCode;
     updateConnectionStatus();
-    if (roomCode) showToast("Online-Verbindung nicht verfügbar. Der gespeicherte Raumstand bleibt schreibgeschützt sichtbar.");
+    showToast(roomCode ? `Online-Verbindung nicht verfügbar: ${onlineError}` : `Firebase nicht verbunden: ${onlineError}`);
   }
 }
 
@@ -661,7 +685,13 @@ function reportOnlineError(error) {
 }
 
 async function createOnlineRoom() {
-  if (!service || !connected) return showToast("Keine Firebase-Verbindung. Bitte Verbindung prüfen.");
+  const button = $("create-room-button");
+  if (!service || !connected) {
+    showToast(`Keine Firebase-Verbindung. ${onlineError || "Prüfe Internet, anonyme Anmeldung und Datenbankregeln."}`);
+    return;
+  }
+  button.disabled = true;
+  button.textContent = "Online-Raum wird erstellt …";
   const name = cleanPlayerName($("profile-name").value);
   if (!name) {
     showToast("Bitte zuerst deinen Namen eingeben.");
@@ -683,6 +713,9 @@ async function createOnlineRoom() {
     showToast(`Raum ${code} wurde erstellt.`);
   } catch (error) {
     reportOnlineError(error);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Online-Raum erstellen";
   }
 }
 
@@ -740,6 +773,9 @@ async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfi
 async function saveSettingsAction() {
   try {
     const next = validateSettingsForm();
+    appearance = { backgroundColor: $("setting-background-color").value };
+    saveAppearance(appearance);
+    applyBackgroundColor(appearance.backgroundColor);
     if (roomCode) {
       if (!isRoomOwner() && !(meta.extendedMode && ["owner", "deputy"].includes(currentRole()))) {
         throw new Error("Nur die Spielleitung kann die Raumeinstellungen ändern.");
@@ -1196,13 +1232,16 @@ function exportResultImage() {
   canvas.height = 900;
   const context = canvas.getContext("2d");
   const gradient = context.createLinearGradient(0, 0, 1600, 900);
-  gradient.addColorStop(0, "#0b1118");
+  gradient.addColorStop(0, appearance.backgroundColor || "#0b1118");
   gradient.addColorStop(1, "#172635");
   context.fillStyle = gradient;
   context.fillRect(0, 0, canvas.width, canvas.height);
+  const logo = new Image();
+  logo.onload = () => { try { context.drawImage(logo, 90, 55, 62, 62); } catch { /* Logo optional im Bildexport */ } };
+  logo.src = "./icon.png";
   context.fillStyle = "#eaf4fb";
   context.font = "800 44px system-ui, sans-serif";
-  context.fillText("Eisstock", 90, 100);
+  context.fillText("Eisstock", 170, 100);
   context.fillStyle = "#91a6b6";
   context.font = "500 22px system-ui, sans-serif";
   context.fillText(roomCode ? `Raum ${roomCode}` : "Lokales Spiel", 92, 140);
@@ -1256,6 +1295,13 @@ function roundRect(context, x, y, width, height, radius) {
 
 function wireEvents() {
   $("settings-button").addEventListener("click", () => showSettings("general"));
+  $("setting-background-color").addEventListener("input", event => applyBackgroundColor(event.target.value));
+  $("reset-background-color").addEventListener("click", () => {
+    $("setting-background-color").value = "#0b1118";
+    appearance = { backgroundColor: "#0b1118" };
+    saveAppearance(appearance);
+    applyBackgroundColor(appearance.backgroundColor);
+  });
   $("new-game-button").addEventListener("click", newGame);
   document.querySelectorAll(".stock-button").forEach(button => {
     button.addEventListener("click", () => addStock(button.dataset.team, Number(button.dataset.count)));
