@@ -380,7 +380,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .topbar, .connection-strip, .score-controls, .history-controls, .event-panel, .app-footer, .tv-footer, .toast { display: none !important; }
   #main-content { display: block !important; width: 100%; }
   .print-meta { display: flex; align-items: center; gap: 7mm; margin: 0 0 10mm; padding: 0 0 5mm; border-bottom: 1px solid #cbd5df; color: #17212b; }
-  .print-meta img { width: 20mm; height: 20mm; object-fit: contain; }
+  .print-meta img { width: 42mm; height: 15mm; object-fit: cover; object-position: center center; border-radius: 2mm; }
   .print-meta div { display: flex; flex-direction: column; gap: 2mm; }
   .print-meta strong { font-size: 19pt; }
   .print-meta span { color: #526170; font-size: 9pt; }
