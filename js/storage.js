@@ -80,27 +80,23 @@ export function saveAppearance(appearance) {
   return writeJson(KEYS.appearance, { theme, backgroundColor });
 }
 
-function createAnonymousDisplayName() {
-  const suffix = Math.floor(100000 + Math.random() * 900000);
-  return `Spieler-${suffix}`;
-}
-
 export function loadProfile() {
   const stored = readJson(KEYS.profile, null);
   const value = stored?.value && typeof stored.value === "object" ? stored.value : {};
-  // Version 3 is a privacy migration: old stored real-name display names are
-  // replaced once with a neutral nickname. New nicknames remain user-editable.
-  if (stored?.version === 3 && typeof value.name === "string" && value.name.trim()) {
-    return { name: value.name.trim().slice(0, 24) };
+  const rawName = typeof value.name === "string" ? value.name.trim().slice(0, 24) : "";
+  // Früher automatisch erzeugte Spielernummern sind kein bewusst gewählter Name.
+  // Sie werden einmalig entfernt, damit der nächste Beitritt nach einem Namen fragt.
+  const name = /^Spieler-\d{6}$/i.test(rawName) ? "" : rawName;
+  const profile = { name };
+  if (stored?.version !== 4 || rawName !== name) {
+    writeJson(KEYS.profile, { version: 4, value: profile });
   }
-  const profile = { name: createAnonymousDisplayName() };
-  writeJson(KEYS.profile, { version: 3, value: profile });
   return profile;
 }
 
 export function saveProfile(profile) {
   const name = typeof profile?.name === "string" ? profile.name.trim().slice(0, 24) : "";
-  return writeJson(KEYS.profile, { version: 3, value: { name: name || createAnonymousDisplayName() } });
+  return writeJson(KEYS.profile, { version: 4, value: { name } });
 }
 
 export function loadSession() {
