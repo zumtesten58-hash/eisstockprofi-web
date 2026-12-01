@@ -643,7 +643,10 @@ async function initializeOnline() {
         if (!remoteRoom) { handleRoomDeleted(); return; }
         const cachedOwnerUid = loadRoomCache(roomCode)?.meta?.ownerUid;
         const remoteOwnerUid = remoteRoom.meta?.ownerUid;
-        if (!ownerIdentityMismatchNotified && cachedOwnerUid && cachedOwnerUid === remoteOwnerUid && remoteOwnerUid !== uid && !remoteRoom.members?.[uid] && remoteRoom.members?.[remoteOwnerUid]?.role === "owner") {
+        const previousOwner = remoteOwnerUid ? remoteRoom.members?.[remoteOwnerUid] : null;
+        const currentMemberBeforeJoin = remoteRoom.members?.[uid];
+        const sameLocalOwnerProfile = previousOwner?.name && currentMemberBeforeJoin?.name === previousOwner.name;
+        if (!ownerIdentityMismatchNotified && cachedOwnerUid && cachedOwnerUid === remoteOwnerUid && remoteOwnerUid !== uid && previousOwner?.role === "owner" && (!currentMemberBeforeJoin || sameLocalOwnerProfile)) {
           ownerIdentityMismatchNotified = true;
           showToast("Die Firebase-Anmeldung auf diesem Gerät hat eine andere Benutzer-ID. Der frühere Spielleiter-Eintrag ist noch im Raum. Du kannst als Teilnehmer weiterzählen; für Spielleiterrechte muss die ursprüngliche Anmeldung wiederhergestellt oder die Leitung übertragen werden.");
         }
