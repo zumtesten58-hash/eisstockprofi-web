@@ -671,7 +671,6 @@ function updateFullscreenUi() {
   document.body.classList.toggle("tv-fullscreen", Boolean(tvMode && isFullscreen));
   $("fullscreen-button").textContent = isFullscreen ? "Vollbild beenden" : "Vollbild";
   // Im Vollbild bleibt die Anzeige konsequent frei von Bedienelementen.
-  window.clearTimeout(toastTimeout);
   document.body.classList.remove("tv-controls-visible");
 }
 
@@ -855,10 +854,14 @@ function activateRoom(code, { alreadyJoined = false } = {}) {
     });
   }
   render();
-  if (connected && service && profile.name && membershipEnsuredCode !== normalized) {
-    service.joinRoom(normalized, profile.name, { viewer: tvMode })
-      .then(() => { membershipEnsuredCode = normalized; return service.setPresence(normalized, true); })
-      .catch(reportOnlineError);
+  if (connected && service && membershipEnsuredCode !== normalized) {
+    if (profile.name) {
+      service.joinRoom(normalized, profile.name, { viewer: tvMode })
+        .then(() => { membershipEnsuredCode = normalized; return service.setPresence(normalized, true); })
+        .catch(reportOnlineError);
+    } else if (!tvMode) {
+      askJoinConfirmation(normalized);
+    }
   }
 }
 
