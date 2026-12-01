@@ -70,6 +70,7 @@ let cachedQrUrl = "";
 let qrLibraryPromise = null;
 let pendingJoinCode = "";
 let pendingJoinSwitchConfirmed = false;
+let joinConfirmationRequired = false;
 
 function showToast(message) {
   const toast = $("toast");
@@ -650,7 +651,7 @@ function updateConnectionStatus() {
 async function handleOnlineConnected() {
   if (!service || !connected) return;
 
-  if (pendingJoinCode && pendingJoinCode !== roomCode && profile.name) {
+  if (pendingJoinCode && pendingJoinCode !== roomCode && profile.name && !joinConfirmationRequired) {
     const queuedCode = pendingJoinCode;
     const switchConfirmed = pendingJoinSwitchConfirmed;
     await joinRoomByCode(queuedCode, {
@@ -661,7 +662,7 @@ async function handleOnlineConnected() {
     return;
   }
 
-  if (pendingJoinCode === roomCode) {
+  if (pendingJoinCode === roomCode && !joinConfirmationRequired) {
     pendingJoinCode = "";
     pendingJoinSwitchConfirmed = false;
   }
@@ -708,11 +709,6 @@ async function initializeOnline() {
   onlineError = "";
   updateConnectionStatus();
 
-  if (initialJoinCode && !pendingJoinCode) {
-    pendingJoinCode = initialJoinCode;
-    pendingJoinSwitchConfirmed = false;
-  }
-
   onlineInitializationPromise = (async () => {
     try {
       const connection = await connectFirebase({ viewer: tvMode });
@@ -736,9 +732,13 @@ async function initializeOnline() {
       });
 
       if (initialJoinCode) {
-        pendingJoinCode = initialJoinCode;
-        pendingJoinSwitchConfirmed = false;
-        if (!tvMode) $("join-code-input").value = initialJoinCode;
+        if (tvMode) {
+          pendingJoinCode = initialJoinCode;
+          pendingJoinSwitchConfirmed = false;
+        } else {
+          $("join-code-input").value = initialJoinCode;
+          askJoinConfirmation(initialJoinCode);
+        }
       } else if (session.roomCode) {
         const cache = loadRoomCache(session.roomCode);
         if (cache?.state) state = normalizeState(cache.state);
@@ -891,6 +891,7 @@ async function createOnlineRoom() {
   }
 }
 async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfirmed = false } = {}) {
+  joinConfirmationRequired = false;
   const rawCode = String(code || "").trim();
   const normalized = normalizeRoomCode(rawCode);
   if (!rawCode) {
@@ -1447,6 +1448,8 @@ function askJoinConfirmation(code) {
     return;
   }
   pendingJoinCode = normalized;
+  pendingJoinSwitchConfirmed = false;
+  joinConfirmationRequired = true;
   $("detected-room-code").textContent = normalized;
   showDialog("confirm-join-dialog");
 }
@@ -1687,7 +1690,14 @@ function wireEvents() {
     $("toggle-events-button").setAttribute("aria-expanded", String(!list.hidden));
   });
   document.querySelectorAll("[data-close-dialog]").forEach(button => {
-    button.addEventListener("click", () => closeDialog(button.dataset.closeDialog));
+    button.addEventListener("click", () => {
+      if (button.dataset.closeDialog === "confirm-join-dialog") {
+        joinConfirmationRequired = false;
+        pendingJoinCode = "";
+        pendingJoinSwitchConfirmed = false;
+      }
+      closeDialog(button.dataset.closeDialog);
+    });
   });
   document.querySelectorAll("[data-tab]").forEach(button => button.addEventListener("click", () => setSettingsTab(button.dataset.tab)));
   $("save-settings-button").addEventListener("click", saveSettingsAction);
@@ -1718,7 +1728,7 @@ function wireEvents() {
     if (code) { stopScanner(true); askJoinConfirmation(code); }
     else showToast("Bitte einen gültigen Raumcode eingeben.");
   });
-  $("confirm-join-button").addEventListener("click", () => joinRoomByCode(pendingJoinCode, { viewer: false }));
+  $("confirm-join-button").addEventListener("click", () => { const code = pendingJoinCode; joinConfirmationRequired = false; joinRoomByCode(code, { viewer: false }); });
   $("copy-invite-button").addEventListener("click", async () => {
     const text = $("share-text").value;
     try {
