@@ -894,10 +894,13 @@ async function saveSettingsAction() {
 }
 
 async function resetSettings() {
+  const canResetShared = !roomCode || isRoomOwner() || (meta.extendedMode && currentRole() === "deputy");
   const confirmed = await askActionDialog({
-    title: "Einstellungen zurücksetzen?",
-    message: "Teamnamen, Teamfarben, Wertung und persönliches Design werden auf die Standardwerte zurückgesetzt.",
-    confirmLabel: "Alles zurücksetzen"
+    title: canResetShared ? "Einstellungen zurücksetzen?" : "Persönliches Design zurücksetzen?",
+    message: canResetShared
+      ? "Teamnamen, Teamfarben, Wertung und dein persönliches Design werden auf die Standardwerte zurückgesetzt."
+      : "Nur dein persönlicher Hell-/Dunkelmodus und deine Hintergrundfarbe werden auf Standard gesetzt. Die Einstellungen des Online-Raums bleiben unverändert.",
+    confirmLabel: canResetShared ? "Alles zurücksetzen" : "Design zurücksetzen"
   });
   if (!confirmed) return;
   const defaults = { ...DEFAULT_SETTINGS };
