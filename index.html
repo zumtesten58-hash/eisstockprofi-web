@@ -30,7 +30,6 @@
         <button class="button button-quiet" id="tv-theme-button" type="button" aria-label="Helles Design einschalten">Hell</button>
         <button class="button button-quiet" id="tv-qr-button" type="button">Einladung / QR</button>
         <button class="button button-primary" id="fullscreen-button" type="button">Vollbild</button>
-        <button class="button button-quiet" id="exit-tv-button" type="button">TV-Ansicht beenden</button>
       </div>
     </header>
 
@@ -166,7 +165,7 @@
 
     <section class="dialog-section" id="section-online" data-section="online" hidden>
       <label class="field"><span>Dein Anzeigename</span><input id="profile-name" maxlength="24" placeholder="z. B. Eisstock-Fan" autocomplete="nickname"></label>
-      <p class="form-hint">Verwende hier bitte einen Spitznamen statt deines echten Namens. Dein Klarname wird nicht benötigt.</p>
+      <p class="form-hint">Für einen Online-Raum ist ein Anzeigename erforderlich. Du musst keinen echten Namen verwenden – „Gast“, „Anonym“ oder ein Spitzname reicht.</p>
       <div class="online-status-card" id="online-status-card">
         <strong id="online-status-title">Online-Funktionen werden gestartet …</strong>
         <span id="online-status-text">Die Anmeldung und Datenbankverbindung werden vorbereitet.</span>
@@ -271,12 +270,12 @@
   </dialog>
 
   <dialog class="dialog compact-dialog" id="confirm-join-dialog">
-    <div class="dialog-header"><div><p class="eyebrow">Einladung erkannt</p><h2>Raum beitreten?</h2></div><button class="icon-button" type="button" data-close-dialog="confirm-join-dialog" aria-label="Schließen">×</button></div>
-    <p>Erkannter Raumcode:</p>
+    <div class="dialog-header"><div><p class="eyebrow">Einladung erkannt</p><h2>Wie möchtest du heißen?</h2></div><button class="icon-button" type="button" data-close-dialog="confirm-join-dialog" aria-label="Schließen">×</button></div>
+    <p>Gib einen Anzeigenamen ein, unter dem dich die anderen Teilnehmer sehen.</p>
     <div class="detected-code" id="detected-room-code">----------</div>
-    <label class="field join-display-name-field"><span>Dein Anzeigename</span><input id="join-display-name" maxlength="24" placeholder="z. B. Eisstock-Fan" autocomplete="nickname" required></label>
-    <p class="form-hint join-name-hint">Bitte gib einen Namen oder Spitznamen ein. Dein echter Name ist nicht erforderlich.</p>
-    <div class="dialog-actions"><button class="button button-primary full-width" id="confirm-join-button" type="button">Diesem Raum beitreten</button><button class="button button-quiet full-width" type="button" data-close-dialog="confirm-join-dialog">Abbrechen</button></div>
+    <label class="field join-display-name-field"><span>Anzeigename *</span><input id="join-display-name" maxlength="24" placeholder="z. B. Gast, Anonym oder dein Spitzname" autocomplete="nickname" required></label>
+    <p class="form-hint join-name-hint">Du musst keinen echten Namen angeben. Auch „Gast“ oder „Anonym“ ist als Name möglich.</p>
+    <div class="dialog-actions"><button class="button button-primary full-width" id="confirm-join-button" type="button">Mit diesem Namen beitreten</button><button class="button button-quiet full-width" type="button" data-close-dialog="confirm-join-dialog">Abbrechen</button></div>
   </dialog>
 
   <dialog class="dialog compact-dialog" id="share-dialog">
