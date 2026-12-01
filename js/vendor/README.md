@@ -30,3 +30,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+## QR scanning library
+
+The file `jsQR.js` is jsQR, a JavaScript QR Code reader.
+
+Upstream source:
+https://github.com/cozmo/jsQR
+
+The unmodified distribution build is bundled locally so camera scanning does not depend on a third-party CDN.
+
+License: Apache License, Version 2.0. The complete license is included in `LICENSE-jsQR.txt`.
