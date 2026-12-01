@@ -1165,7 +1165,7 @@ async function removeRoomMember(memberUid) {
   const member = members[memberUid];
   const confirmed = await askActionDialog({
     title: "Teilnehmer entfernen?",
-    message: `${member?.name || "Dieser Teilnehmer"} verliert den Zugriff auf diesen Raum.`,
+    message: `${member ? getMemberDisplayName(memberUid, member) : "Dieser Teilnehmer"} verliert den Zugriff auf diesen Raum.`,
     confirmLabel: "Teilnehmer entfernen",
     danger: true
   });
@@ -1186,7 +1186,7 @@ async function transferOwnership() {
     title: "Spielleitung übertragen",
     message: "Wähle aus, wer den Raum künftig verwalten soll.",
     confirmLabel: "Spielleitung übertragen",
-    options: candidates.map(([memberUid, member]) => ({ value: memberUid, label: `${member.name || "Unbenannt"} · ${roleLabel(member.role)}` }))
+    options: candidates.map(([memberUid, member]) => ({ value: memberUid, label: `${getMemberDisplayName(memberUid, member)} · ${roleLabel(member.role)}` }))
   });
   if (!newOwnerUid) return;
   try {
@@ -1217,7 +1217,7 @@ async function leaveRoom() {
       message: "Als Spielleitung musst du zuerst jemanden bestimmen, der den Raum übernimmt. Danach verlässt du den Raum.",
       confirmLabel: "Übertragen & verlassen",
       danger: true,
-      options: candidates.map(([memberUid, member]) => ({ value: memberUid, label: member.name || "Unbenannt" }))
+      options: candidates.map(([memberUid, member]) => ({ value: memberUid, label: getMemberDisplayName(memberUid, member) }))
     });
     if (!newOwnerUid) return;
     try {
