@@ -169,8 +169,9 @@
       <label class="field"><span>Dein Anzeigename</span><input id="profile-name" maxlength="24" placeholder="z. B. Eisstock-Fan" autocomplete="nickname"></label>
       <p class="form-hint">Verwende hier bitte einen Spitznamen statt deines echten Namens. Dein Klarname wird nicht benötigt.</p>
       <div class="online-status-card" id="online-status-card">
-        <strong id="online-status-title">Noch kein Online-Raum verbunden</strong>
-        <span id="online-status-text">Du kannst lokal spielen oder einen Raum erstellen.</span>
+        <strong id="online-status-title">Online-Funktionen werden gestartet …</strong>
+        <span id="online-status-text">Die Anmeldung und Datenbankverbindung werden vorbereitet.</span>
+        <button class="button button-quiet" id="online-retry-button" type="button" hidden>Verbindung erneut versuchen</button>
       </div>
       <div id="online-create-join">
         <label class="field"><span>Veranstaltung / Runde (optional)</span><input id="series-name" maxlength="40" placeholder="z. B. Freitagabend"></label>
@@ -191,16 +192,20 @@
             <button class="button button-quiet" id="show-qr-button" type="button">QR-Code</button>
           </div>
         </div>
-        <div class="member-heading"><strong>Teilnehmer</strong><span id="member-count">0 Teilnehmer</span></div>
-        <ul class="member-list" id="member-list"></ul>
+        <div class="participants-panel">
+          <div class="member-heading"><strong>Teilnehmer</strong><span id="member-count">0 Teilnehmer</span></div>
+          <ul class="member-list" id="member-list"></ul>
+        </div>
         <div class="advanced-entry" id="advanced-entry">
-          <div><strong>Erweiterter Modus</strong><p>Rollen, Teams und Spielpause verwalten.</p></div>
+          <div><strong>Erweiterter Modus</strong><p>Teilnehmerrollen und Spielpause verwalten.</p></div>
           <button class="button button-secondary" id="enable-advanced-button" type="button">Aktivieren</button>
         </div>
         <div class="room-admin-actions" id="room-admin-actions">
-          <button class="button button-secondary full-width" id="tv-mode-button" type="button">TV-Modus in neuem Fenster öffnen</button>
+          <button class="button button-secondary full-width" id="tv-mode-button" type="button">TV-Ansicht in neuem Fenster öffnen</button>
+          <button class="button button-quiet full-width" id="copy-tv-link-button" type="button">TV-Link für Smart-TV kopieren</button>
           <button class="button button-danger full-width" id="leave-room-button" type="button">Raum verlassen</button>
           <button class="button button-danger subtle-danger full-width" id="delete-room-button" type="button">Raum endgültig löschen</button>
+          <p class="form-hint" id="room-delete-hint">Nur der ursprüngliche Raumersteller kann den Raum endgültig löschen.</p>
         </div>
       </div>
       <button class="button button-quiet full-width" id="scan-qr-button" type="button">QR-Code eines anderen Raums scannen</button>
@@ -218,15 +223,16 @@
           <button class="button button-secondary" id="transfer-owner-button" type="button">Spielleitung übertragen</button>
         </div>
         <div class="role-help">
-          <strong>Was dürfen die Rollen?</strong>
+          <strong>Was dürfen die Rollen im erweiterten Modus?</strong>
           <ul>
-            <li><b>Stellvertreter:</b> verwaltet Teilnehmer und Rollen und darf Punkte korrigieren.</li>
-            <li><b>Schiedsrichter:</b> zählt Punkte, korrigiert den Verlauf und kann das Spiel pausieren.</li>
-            <li><b>Spieler:</b> kann jederzeit Punkte für Team A und Team B eintragen.</li>
-            <li><b>Punktezähler:</b> kann ebenfalls für beide Teams zählen; die Teamzuordnung spielt keine Rolle.</li>
+            <li><b>Spielleitung:</b> verwaltet den Raum, Teilnehmer, Rollen und gemeinsame Spieleinstellungen. Darf zählen, korrigieren und neue Spiele starten.</li>
+            <li><b>Stellvertreter:</b> verwaltet Teilnehmer und Rollen, darf zählen, korrigieren, neue Spiele starten und pausieren. Gemeinsame Spieleinstellungen bleiben der Spielleitung vorbehalten.</li>
+            <li><b>Schiedsrichter:</b> darf zählen, Einträge korrigieren, neue Spiele starten und pausieren.</li>
+            <li><b>Punktezähler:</b> trägt Punkte für beide Teams ein und darf abgeschlossene Spiele ins Archiv übernehmen.</li>
+            <li><b>Spieler:</b> trägt Punkte für beide Teams ein.</li>
             <li><b>Zuschauer:</b> sieht den Spielstand, kann aber nichts verändern.</li>
           </ul>
-          <span>Jeder normale Teilnehmer kann für beide Teams schreiben. Die Teamzuordnung ist nur eine freiwillige Information und begrenzt keine Punkteingabe.</span>
+          <span>Die Teamzuordnung wurde entfernt: Sie hatte keinen Einfluss auf die Punkteingabe. Spieler und Punktezähler können beide Teams beschreiben; der Punktezähler hat zusätzlich Archivberechtigung.</span>
         </div>
         <ul class="member-list role-list" id="role-list"></ul>
       </div>
