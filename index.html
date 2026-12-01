@@ -17,7 +17,7 @@
   <div class="app-shell" id="app-shell">
     <header class="topbar" id="topbar">
       <div class="brand-block">
-        <div class="brand-mark" aria-hidden="true">E</div>
+        <img class="brand-mark" id="brand-logo" src="./icon.png" alt="Eisstock-Logo">
         <div>
           <div class="brand-name">Eisstock</div>
           <div class="brand-subtitle" id="room-info">LOKALER SPIELSTAND</div>
@@ -64,6 +64,8 @@
         </article>
       </section>
 
+      <div class="print-meta" id="print-meta"></div>
+
       <section class="score-controls" id="score-controls" aria-label="Stöcke eintragen">
         <div class="team-controls team-controls-a">
           <div class="controls-title" id="controls-title-a">Team A</div>
@@ -102,7 +104,6 @@
       </section>
 
       <footer class="app-footer" id="app-footer">
-        <span>Die Mannschaften zählen auf der Eisbahn – Eisstock hält den Spielstand fest.</span>
         <div class="footer-actions">
           <button class="text-button" id="export-image-button" type="button">Ergebnis als Bild</button>
           <button class="text-button" id="print-button" type="button">Drucken / PDF</button>
@@ -145,6 +146,11 @@
         <label class="field"><span>Punkte für einen Spielpunkt</span><input id="setting-pw" type="number" min="1" max="1000" step="1"></label>
         <label class="field"><span>Sieg-Betrag (€)</span><input id="setting-pe" type="number" min="0" max="9999" step="0.01"></label>
         <label class="field"><span>3:0-Betrag (€)</span><input id="setting-pe3" type="number" min="0" max="9999" step="0.01"></label>
+      </div>
+      <div class="personal-appearance">
+        <div class="personal-appearance-copy"><strong>Persönliches Design</strong><span>Die Hintergrundfarbe gilt nur auf diesem Gerät und wird nicht mit anderen Spielern synchronisiert.</span></div>
+        <label class="field color-field"><span>Hintergrundfarbe</span><input id="setting-background-color" type="color" value="#0b1118"></label>
+        <button class="button button-quiet" id="reset-background-color" type="button">Standard</button>
       </div>
       <label class="check-field"><input id="setting-reset-zero" type="checkbox"><span>Gegner bei Spielpunkt auf 0 setzen</span></label>
       <label class="check-field"><input id="setting-endless" type="checkbox"><span>Endloses Spiel (kein Sieg-Limit)</span></label>
