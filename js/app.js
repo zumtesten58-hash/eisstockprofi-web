@@ -68,6 +68,7 @@ let ownerIdentityMismatchNotified = false;
 let lastWinnerDialogGameId = "";
 let cachedQrUrl = "";
 let qrLibraryPromise = null;
+let jsQrLibraryPromise = null;
 let pendingJoinCode = "";
 let pendingJoinSwitchConfirmed = false;
 let joinConfirmationRequired = false;
@@ -1454,6 +1455,27 @@ function askJoinConfirmation(code) {
   showDialog("confirm-join-dialog");
 }
 
+async function ensureJsQrLibrary() {
+  if (typeof window.jsQR === "function") return window.jsQR;
+  if (!jsQrLibraryPromise) {
+    jsQrLibraryPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = new URL("./vendor/jsQR.js", import.meta.url).href;
+      script.async = true;
+      script.onload = () => {
+        if (typeof window.jsQR === "function") resolve(window.jsQR);
+        else reject(new Error("Der lokale QR-Scanner wurde geladen, stellt aber keine Erkennungsfunktion bereit."));
+      };
+      script.onerror = () => reject(new Error("Der lokale QR-Scanner konnte nicht geladen werden."));
+      document.head.append(script);
+    }).catch(error => {
+      jsQrLibraryPromise = null;
+      throw error;
+    });
+  }
+  return jsQrLibraryPromise;
+}
+
 async function startScanner() {
   lastRejectedQr = "";
   if (!navigator.mediaDevices?.getUserMedia) {
@@ -1473,17 +1495,20 @@ async function startScanner() {
     await video.play();
     scannerDetector = "BarcodeDetector" in window ? new BarcodeDetector({ formats: ["qr_code"] }) : null;
     if (!scannerDetector && typeof window.jsQR !== "function") {
-      $("scanner-status").textContent = "QR-Erkennung ist in diesem Browser nicht verfügbar. Bitte den Raumcode manuell eingeben.";
-      return;
+      $("scanner-status").textContent = "QR-Scanner wird geladen …";
+      await ensureJsQrLibrary();
+    }
+    if (!scannerDetector && typeof window.jsQR !== "function") {
+      throw new Error("QR-Erkennung ist in diesem Browser nicht verfügbar.");
     }
     scannerRunning = true;
     $("scanner-status").textContent = "Kamera aktiv – QR-Code in den Rahmen halten.";
     scanFrame();
   } catch (error) {
-    console.warn("Kamerazugriff fehlgeschlagen:", error);
+    console.warn("Kamerazugriff oder QR-Scanner fehlgeschlagen:", error);
     $("scanner-status").textContent = error?.name === "NotAllowedError"
       ? "Kamerazugriff wurde nicht erlaubt. Du kannst unten den Raumcode manuell eingeben."
-      : "Kamera konnte nicht gestartet werden. Prüfe HTTPS und Kameraberechtigung oder gib den Raumcode ein.";
+      : (error?.message || "Kamera oder QR-Scanner konnte nicht gestartet werden. Du kannst unten den Raumcode manuell eingeben.");
     stopScanner(false);
   }
 }
