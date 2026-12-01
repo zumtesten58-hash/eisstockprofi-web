@@ -1421,17 +1421,14 @@ function exportResultImage() {
   context.fillRect(0, 0, canvas.width, canvas.height);
   const logo = $("brand-logo");
   if (logo?.complete && logo.naturalWidth && logo.naturalHeight) {
-    const targetAspect = 112 / 42;
-    const sourceAspect = logo.naturalWidth / logo.naturalHeight;
-    let sx = 0, sy = 0, sw = logo.naturalWidth, sh = logo.naturalHeight;
-    if (sourceAspect > targetAspect) {
-      sw = logo.naturalHeight * targetAspect;
-      sx = (logo.naturalWidth - sw) / 2;
-    } else {
-      sh = logo.naturalWidth / targetAspect;
-      sy = (logo.naturalHeight - sh) / 2;
-    }
-    context.drawImage(logo, sx, sy, sw, sh, 90, 55, 112, 42);
+    // Das ganze PNG proportional in eine quadratische Fläche einpassen.
+    const logoBox = { x: 90, y: 48, size: 78 };
+    const scale = Math.min(logoBox.size / logo.naturalWidth, logoBox.size / logo.naturalHeight);
+    const width = logo.naturalWidth * scale;
+    const height = logo.naturalHeight * scale;
+    const x = logoBox.x + (logoBox.size - width) / 2;
+    const y = logoBox.y + (logoBox.size - height) / 2;
+    context.drawImage(logo, x, y, width, height);
   }
   context.fillStyle = "#eaf4fb";
   context.font = "800 44px system-ui, sans-serif";
