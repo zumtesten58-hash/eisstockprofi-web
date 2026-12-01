@@ -59,6 +59,9 @@ let scannerContext = scannerCanvas.getContext("2d", { willReadFrequently: true }
 let scannerRunning = false;
 let wakeLock = null;
 let toastTimeout = 0;
+let activeDialog = null;
+let actionDialogResolver = null;
+let lastRejectedQr = "";
 let lastWinnerDialogGameId = "";
 let cachedQrUrl = "";
 let pendingJoinCode = "";
@@ -66,10 +69,15 @@ let pendingJoinSwitchConfirmed = false;
 
 function showToast(message) {
   const toast = $("toast");
+  const target = activeDialog?.open ? activeDialog : document.body;
+  if (toast.parentElement !== target) target.append(toast);
   toast.textContent = message;
   toast.classList.add("visible");
   window.clearTimeout(toastTimeout);
-  toastTimeout = window.setTimeout(() => toast.classList.remove("visible"), 2600);
+  toastTimeout = window.setTimeout(() => {
+    toast.classList.remove("visible");
+    if (toast.parentElement !== document.body) document.body.append(toast);
+  }, 3200);
 }
 
 function showDialog(id) {
@@ -80,6 +88,9 @@ function showDialog(id) {
   } else {
     dialog.setAttribute("open", "");
   }
+  activeDialog = dialog;
+  const toast = $("toast");
+  if (toast.classList.contains("visible") && toast.parentElement !== dialog) dialog.append(toast);
 }
 
 function closeDialog(id) {
@@ -87,6 +98,44 @@ function closeDialog(id) {
   if (!dialog) return;
   if (typeof dialog.close === "function" && dialog.open) dialog.close();
   else dialog.removeAttribute("open");
+  const openDialogs = [...document.querySelectorAll("dialog[open]")];
+  activeDialog = openDialogs.at(-1) || null;
+  const toast = $("toast");
+  if (toast.classList.contains("visible")) (activeDialog || document.body).append(toast);
+}
+
+function askActionDialog({ title, message, confirmLabel = "Bestätigen", danger = false, options = [], choiceLabel = "Teilnehmer auswählen" }) {
+  return new Promise(resolve => {
+    if (actionDialogResolver) settleActionDialog(false);
+    $("action-dialog-title").textContent = title;
+    $("action-dialog-message").textContent = message;
+    $("action-dialog-confirm").textContent = confirmLabel;
+    $("action-dialog-confirm").classList.toggle("button-danger", danger);
+    $("action-dialog-confirm").classList.toggle("button-primary", !danger);
+    const field = $("action-choice-field");
+    const select = $("action-choice");
+    select.replaceChildren();
+    for (const optionData of options) {
+      const option = document.createElement("option");
+      option.value = optionData.value;
+      option.textContent = optionData.label;
+      select.append(option);
+    }
+    field.hidden = !options.length;
+    $("action-choice-label").textContent = choiceLabel;
+    actionDialogResolver = resolve;
+    showDialog("action-dialog");
+  });
+}
+
+function settleActionDialog(accepted) {
+  const resolver = actionDialogResolver;
+  if (!resolver) return;
+  const hasChoice = !$("action-choice-field").hidden;
+  const result = accepted ? (hasChoice ? $("action-choice").value || null : true) : null;
+  actionDialogResolver = null;
+  closeDialog("action-dialog");
+  resolver(result);
 }
 
 function showSettings(tab = "general") {
@@ -113,6 +162,7 @@ function fillSettingsForm() {
   $("setting-color-a").value = settings.ca;
   $("setting-color-b").value = settings.cb;
   $("setting-background-color").value = appearance.backgroundColor;
+  $("setting-theme").value = appearance.theme;
   $("setting-p1").value = settings.p1;
   $("setting-pn").value = settings.pn;
   $("setting-pw").value = settings.pw;
@@ -159,7 +209,7 @@ function currentMember() {
 }
 
 function currentRole() {
-  return tvMode ? "viewer" : (currentMember()?.role || (roomCode ? "member" : "owner"));
+  return currentMember()?.role || (roomCode || tvMode ? "viewer" : "owner");
 }
 
 function isRoomOwner() {
@@ -173,15 +223,21 @@ function canManageRoom() {
 }
 
 function canScore() {
-  if (tvMode || (state.win && !settings.endless)) return false;
+  if ((tvMode && !roomCode) || (state.win && !settings.endless)) return false;
   if (!roomCode) return true;
   if (!connected || meta.paused) return false;
   if (!meta.extendedMode) return currentRole() !== "viewer";
+  if (currentRole() === "player") return ["A", "B"].includes(currentMember()?.team);
   return ["owner", "deputy", "referee", "scorer"].includes(currentRole());
 }
 
+function canScoreTeam(team) {
+  if (!canScore()) return false;
+  return !(roomCode && meta.extendedMode && currentRole() === "player") || currentMember()?.team === team;
+}
+
 function canCorrect() {
-  if (tvMode || meta.paused) return false;
+  if (meta.paused || (tvMode && !roomCode)) return false;
   if (!roomCode) return true;
   if (!connected) return false;
   if (!meta.extendedMode) return currentRole() !== "viewer";
@@ -189,7 +245,7 @@ function canCorrect() {
 }
 
 function canReset() {
-  if (tvMode || meta.paused) return false;
+  if (meta.paused || (tvMode && !roomCode)) return false;
   if (!roomCode) return true;
   if (!connected) return false;
   if (!meta.extendedMode) return currentRole() !== "viewer";
@@ -220,6 +276,7 @@ function render() {
 
   document.documentElement.style.setProperty("--team-a", settings.ca);
   document.documentElement.style.setProperty("--team-b", settings.cb);
+  applyAppearance();
   applyBackgroundColor(appearance.backgroundColor);
   $("print-meta").replaceChildren();
   const printLogo = document.createElement("img");
@@ -239,23 +296,24 @@ function render() {
 
   const roomLabel = roomCode ? `ONLINE · ${roomCode}` : "LOKALER SPIELSTAND";
   $("room-info").textContent = state.win && !settings.endless ? `${roomLabel} · BEENDET` : roomLabel;
+  $("connection-strip").hidden = !roomCode;
   $("connection-strip").classList.toggle("connected", Boolean(roomCode && connected));
   $("connection-strip").classList.toggle("warning", Boolean(roomCode && !connected));
   $("connection-dot").style.background = roomCode ? (connected ? "#43d39e" : "#f2bf59") : "#8797a6";
   $("connection-label").textContent = roomCode
     ? (connected ? "Online synchronisiert" : "Verbindung unterbrochen – Raum bleibt erhalten")
     : (onlineError ? "Firebase nicht verfügbar" : (service && connected ? "Firebase verbunden · Online-Raum bereit" : (service ? "Firebase wird verbunden …" : "Lokaler Spielstand")));
-  $("connection-extra").textContent = roomCode ? `${Object.keys(members).length} / 50 Teilnehmer` : (onlineError ? onlineError : "Nur auf diesem Gerät");
+  $("connection-extra").textContent = roomCode ? `${Object.keys(members).length} Teilnehmer` : "";
 
   const scoreAllowed = canScore();
   document.querySelectorAll(".stock-button").forEach(button => {
-    button.disabled = !scoreAllowed;
+    button.disabled = !canScoreTeam(button.dataset.team);
   });
   $("undo-button").disabled = !canCorrect() || state.hIdx <= 0;
   $("redo-button").disabled = !canCorrect() || state.hIdx >= state.history.length - 1;
   $("new-game-button").disabled = !canReset();
-  $("score-controls").hidden = tvMode;
-  $("history-controls").hidden = tvMode;
+  $("score-controls").hidden = tvMode && !(scoreAllowed || currentRole() === "player");
+  $("history-controls").hidden = tvMode && !canCorrect();
   $("event-panel").hidden = tvMode;
   $("app-footer").hidden = tvMode;
   $("top-actions").hidden = tvMode;
@@ -330,18 +388,21 @@ function renderOnlinePanel() {
   $("online-create-join").hidden = active;
   $("online-room-controls").hidden = !active;
   $("room-code-value").textContent = roomCode || "----------";
-  $("member-count").textContent = `${Object.keys(members).length} / 50`;
+  $("member-count").textContent = `${Object.keys(members).length} Teilnehmer`;
   $("online-status-title").textContent = active
     ? (connected ? `Verbunden mit Raum ${roomCode}` : `Raum ${roomCode} – offline`)
     : "Noch kein Online-Raum verbunden";
   $("online-status-text").textContent = active
-    ? (connected ? "Spielstand und Änderungen werden live synchronisiert." : "Du bleibst Mitglied. Sobald die Verbindung zurückkommt, wird synchronisiert.")
+    ? (currentRole() === "player" && !["A", "B"].includes(currentMember()?.team)
+        ? "Du bist als Spieler eingetragen. Die Spielleitung muss dir Team A oder B zuordnen."
+        : (connected ? "Spielstand und Änderungen werden live synchronisiert." : "Du bleibst Mitglied. Sobald die Verbindung zurückkommt, wird synchronisiert."))
     : "Du kannst lokal spielen oder einen Raum erstellen.";
   $("advanced-entry").hidden = !active || meta.extendedMode || !isRoomOwner();
   $("advanced-mode-state").textContent = meta.extendedMode ? "Erweiterter Modus ist aktiv" : "Erweiterter Modus ist ausgeschaltet";
   $("room-admin-actions").hidden = !active;
   $("delete-room-button").hidden = !isRoomOwner();
-  $("leave-room-button").hidden = isRoomOwner();
+  $("leave-room-button").hidden = false;
+  $("leave-room-button").textContent = isRoomOwner() ? "Spielleitung übertragen & verlassen" : "Raum verlassen";
   $("tv-mode-button").disabled = !connected;
   renderMemberList();
 }
@@ -358,7 +419,7 @@ function formatPresence(memberUid) {
 function renderMemberList() {
   const list = $("member-list");
   list.replaceChildren();
-  const entries = Object.entries(members).slice(0, 50);
+  const entries = Object.entries(members);
   for (const [memberUid, member] of entries) {
     const item = document.createElement("li");
     item.className = "member-row";
@@ -376,6 +437,7 @@ function renderMemberList() {
     if (memberUid === meta.ownerUid) {
       const crown = document.createElement("span");
       crown.textContent = "★";
+      crown.className = "member-owner-mark";
       crown.title = "Spielleitung";
       crown.style.color = "#f4c76b";
       item.append(crown);
@@ -398,7 +460,7 @@ function renderRoleList() {
   const list = $("role-list");
   list.replaceChildren();
   const canEdit = canManageRoom();
-  for (const [memberUid, member] of Object.entries(members).slice(0, 50)) {
+  for (const [memberUid, member] of Object.entries(members)) {
     const item = document.createElement("li");
     item.className = "member-row";
     const name = document.createElement("span");
@@ -528,10 +590,14 @@ function showWinnerDialog() {
   showDialog("winner-dialog");
 }
 
-function applyBackgroundColor(color) {
-  const safeColor = /^#[0-9a-f]{6}$/i.test(String(color || "")) ? color : "#0b1118";
-  document.documentElement.style.setProperty("--bg", safeColor);
-  document.body.style.background = safeColor;
+function applyAppearance() {
+  const theme = appearance.theme === "light" ? "light" : "dark";
+  const fallbackColor = theme === "light" ? "#f2f5f9" : "#0b1118";
+  const color = /^#[0-9a-f]{6}$/i.test(String(appearance.backgroundColor || "")) ? appearance.backgroundColor : fallbackColor;
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.style.setProperty("--bg", color);
+  if ($("setting-theme")) $("setting-theme").value = theme;
+  if ($("setting-background-color")) $("setting-background-color").value = color;
 }
 
 function saveCurrentState() {
@@ -774,9 +840,9 @@ async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfi
 async function saveSettingsAction() {
   try {
     const next = validateSettingsForm();
-    appearance = { backgroundColor: $("setting-background-color").value };
+    appearance = { theme: $("setting-theme").value, backgroundColor: $("setting-background-color").value };
     saveAppearance(appearance);
-    applyBackgroundColor(appearance.backgroundColor);
+    applyAppearance();
     if (roomCode) {
       if (!isRoomOwner() && !(meta.extendedMode && ["owner", "deputy"].includes(currentRole()))) {
         throw new Error("Nur die Spielleitung kann die Raumeinstellungen ändern.");
@@ -805,27 +871,41 @@ async function saveSettingsAction() {
 }
 
 async function resetSettings() {
-  if (!confirm("Alle Einstellungen auf die Standardwerte zurücksetzen?")) return;
+  const confirmed = await askActionDialog({
+    title: "Einstellungen zurücksetzen?",
+    message: "Teamnamen, Teamfarben, Wertung und persönliches Design werden auf die Standardwerte zurückgesetzt.",
+    confirmLabel: "Alles zurücksetzen"
+  });
+  if (!confirmed) return;
   if (roomCode && (!connected || !service)) return showToast("Zum Zurücksetzen muss der Raum online verbunden sein.");
   if (roomCode && !isRoomOwner() && !(meta.extendedMode && currentRole() === "deputy")) {
     return showToast("Nur die Spielleitung darf Einstellungen ändern.");
   }
   const defaults = { ...DEFAULT_SETTINGS };
+  const defaultAppearance = { theme: "dark", backgroundColor: "#0b1118" };
   try {
     if (roomCode) await service.updateSettings(roomCode, defaults);
     else saveSettings(defaults);
     settings = defaults;
+    appearance = defaultAppearance;
+    saveAppearance(appearance);
     fillSettingsForm();
     render();
-    showToast("Standardeinstellungen wiederhergestellt.");
+    showToast("Standardfarben, Darstellung und Hintergrund wurden wiederhergestellt.");
   } catch (error) {
     showToast(error.message || "Einstellungen konnten nicht zurückgesetzt werden.");
   }
 }
 
 async function addStock(team, count) {
-  if (!canScore()) {
-    showToast(tvMode ? "Die TV-Anzeige ist schreibgeschützt." : "Punkteingaben sind derzeit nicht freigegeben.");
+  if (!canScoreTeam(team)) {
+    if (roomCode && currentRole() === "player" && !["A", "B"].includes(currentMember()?.team)) {
+      showToast("Die Spielleitung muss dir zuerst Team A oder Team B zuordnen.");
+    } else if (roomCode && currentRole() === "player") {
+      showToast("Als Spieler kannst du nur für dein zugeordnetes Team zählen.");
+    } else {
+      showToast(tvMode ? "Die TV-Anzeige ist schreibgeschützt." : "Punkteingaben sind derzeit nicht freigegeben.");
+    }
     return;
   }
   if ("vibrate" in navigator) navigator.vibrate(35);
@@ -870,7 +950,14 @@ async function historyStep(direction) {
 async function newGame() {
   if (!canReset()) return showToast("Du darfst kein neues Spiel starten.");
   const hasScore = state.ga || state.gb || state.pa || state.pb;
-  if (hasScore && !state.win && !confirm("Aktuellen Spielstand verwerfen und ein neues Spiel starten?")) return;
+  if (hasScore && !state.win) {
+    const confirmed = await askActionDialog({
+      title: "Neues Spiel starten?",
+      message: "Der aktuelle Spielstand wird zurückgesetzt. Der bisherige Punktestand geht dabei verloren; abgeschlossene Spiele bleiben im Archiv.",
+      confirmLabel: "Neues Spiel starten"
+    });
+    if (!confirmed) return;
+  }
   const eventId = crypto.randomUUID();
   const newGameId = crypto.randomUUID();
   const timestamp = Date.now();
@@ -893,7 +980,12 @@ async function newGame() {
 
 async function enableAdvancedMode() {
   if (!isRoomOwner() || !connected) return;
-  if (!confirm("Erweiterten Modus aktivieren? Danach erhalten neue Teilnehmer zunächst nur Spielerrechte. Rollen kannst du in diesem Menü vergeben.")) return;
+  const confirmed = await askActionDialog({
+    title: "Erweiterten Modus aktivieren?",
+    message: "Du kannst danach Rollen und Teamzuordnungen vergeben. Spieler dürfen für ihr zugeordnetes Team zählen; Zuschauer sehen nur den Spielstand.",
+    confirmLabel: "Erweiterten Modus aktivieren"
+  });
+  if (!confirmed) return;
   try {
     await service.setMeta(roomCode, "extendedMode", true);
     const updates = Object.entries(members)
@@ -924,7 +1016,13 @@ async function changeMemberField(memberUid, field, value) {
 async function removeRoomMember(memberUid) {
   if (!canManageRoom() || memberUid === meta.ownerUid) return;
   const member = members[memberUid];
-  if (!confirm(`${member?.name || "Diesen Teilnehmer"} aus dem Raum entfernen?`)) return;
+  const confirmed = await askActionDialog({
+    title: "Teilnehmer entfernen?",
+    message: `${member?.name || "Dieser Teilnehmer"} verliert den Zugriff auf diesen Raum.`,
+    confirmLabel: "Teilnehmer entfernen",
+    danger: true
+  });
+  if (!confirmed) return;
   try {
     await service.removeMember(roomCode, memberUid);
     showToast("Teilnehmer entfernt.");
@@ -937,13 +1035,13 @@ async function transferOwnership() {
   if (!isRoomOwner()) return;
   const candidates = Object.entries(members).filter(([memberUid]) => memberUid !== uid);
   if (!candidates.length) return showToast("Es gibt keinen anderen Teilnehmer.");
-  const names = candidates.map(([, member]) => member.name || "Unbenannt");
-  const typed = prompt(`An wen soll die Spielleitung übertragen werden?\n\n${names.join("\n")}\n\nBitte den Namen exakt eingeben:`);
-  if (!typed) return;
-  const matches = candidates.filter(([, member]) => (member.name || "").toLowerCase() === typed.trim().toLowerCase());
-  if (matches.length !== 1) return showToast(matches.length ? "Der Name ist nicht eindeutig." : "Kein Teilnehmer mit diesem Namen gefunden.");
-  const [newOwnerUid] = matches[0];
-  if (!confirm(`Spielleitung an ${matches[0][1].name} übertragen?`)) return;
+  const newOwnerUid = await askActionDialog({
+    title: "Spielleitung übertragen",
+    message: "Wähle aus, wer den Raum künftig verwalten soll.",
+    confirmLabel: "Spielleitung übertragen",
+    options: candidates.map(([memberUid, member]) => ({ value: memberUid, label: `${member.name || "Unbenannt"} · ${roleLabel(member.role)}` }))
+  });
+  if (!newOwnerUid) return;
   try {
     await service.transferOwnership(roomCode, uid, newOwnerUid);
     showToast("Spielleitung übertragen.");
@@ -965,10 +1063,31 @@ async function togglePause(paused) {
 async function leaveRoom() {
   if (!roomCode || !service) return;
   if (isRoomOwner()) {
-    showToast("Als Spielleitung zuerst übertragen oder den Raum endgültig löschen.");
-    return;
+    const candidates = Object.entries(members).filter(([memberUid]) => memberUid !== uid);
+    if (!candidates.length) return showToast("Du bist allein im Raum. Übertrage zuerst die Spielleitung an einen Teilnehmer oder lösche den Raum.");
+    const newOwnerUid = await askActionDialog({
+      title: "Raum verlassen",
+      message: "Als Spielleitung musst du zuerst jemanden bestimmen, der den Raum übernimmt. Danach verlässt du den Raum.",
+      confirmLabel: "Übertragen & verlassen",
+      danger: true,
+      options: candidates.map(([memberUid, member]) => ({ value: memberUid, label: member.name || "Unbenannt" }))
+    });
+    if (!newOwnerUid) return;
+    try {
+      await service.transferOwnership(roomCode, uid, newOwnerUid);
+    } catch (error) {
+      reportOnlineError(error);
+      return;
+    }
+  } else {
+    const confirmed = await askActionDialog({
+      title: "Raum verlassen?",
+      message: "Du wirst aus der Teilnehmerliste entfernt. Der Online-Raum und der Spielstand bleiben bestehen.",
+      confirmLabel: "Raum verlassen",
+      danger: true
+    });
+    if (!confirmed) return;
   }
-  if (!confirm("Möchtest du diesen Raum wirklich verlassen?")) return;
   const oldCode = roomCode;
   try {
     await service.leaveRoom(oldCode);
@@ -994,7 +1113,13 @@ async function leaveRoom() {
 
 async function deleteCurrentRoom() {
   if (!isRoomOwner() || !service) return;
-  if (!confirm(`Raum ${roomCode} und alle zugehörigen Daten endgültig löschen?`)) return;
+  const confirmed = await askActionDialog({
+    title: "Raum endgültig löschen?",
+    message: `Raum ${roomCode} und alle zugehörigen Daten werden dauerhaft gelöscht. Das kann nicht rückgängig gemacht werden.`,
+    confirmLabel: "Endgültig löschen",
+    danger: true
+  });
+  if (!confirmed) return;
   try {
     await service.deleteRoom(roomCode);
     handleRoomDeleted();
@@ -1295,12 +1420,25 @@ function roundRect(context, x, y, width, height, radius) {
 
 function wireEvents() {
   $("settings-button").addEventListener("click", () => showSettings("general"));
-  $("setting-background-color").addEventListener("input", event => applyBackgroundColor(event.target.value));
+  $("action-dialog-confirm").addEventListener("click", () => settleActionDialog(true));
+  $("action-dialog-cancel").addEventListener("click", () => settleActionDialog(false));
+  $("action-dialog-close").addEventListener("click", () => settleActionDialog(false));
+  $("action-dialog").addEventListener("cancel", event => { event.preventDefault(); settleActionDialog(false); });
+  $("setting-background-color").addEventListener("input", event => {
+    appearance = { ...appearance, backgroundColor: event.target.value };
+    applyAppearance();
+  });
+  $("setting-theme").addEventListener("change", event => {
+    const theme = event.target.value === "light" ? "light" : "dark";
+    appearance = { theme, backgroundColor: theme === "light" ? "#f2f5f9" : "#0b1118" };
+    $("setting-background-color").value = appearance.backgroundColor;
+    applyAppearance();
+  });
   $("reset-background-color").addEventListener("click", () => {
-    $("setting-background-color").value = "#0b1118";
-    appearance = { backgroundColor: "#0b1118" };
+    appearance = { ...appearance, backgroundColor: appearance.theme === "light" ? "#f2f5f9" : "#0b1118" };
+    $("setting-background-color").value = appearance.backgroundColor;
     saveAppearance(appearance);
-    applyBackgroundColor(appearance.backgroundColor);
+    applyAppearance();
   });
   $("new-game-button").addEventListener("click", newGame);
   document.querySelectorAll(".stock-button").forEach(button => {
@@ -1322,6 +1460,12 @@ function wireEvents() {
   $("defaults-button").addEventListener("click", resetSettings);
   $("create-room-button").addEventListener("click", createOnlineRoom);
   $("join-room-button").addEventListener("click", () => joinRoomByCode($("join-code-input").value));
+  const normalizeCodeInput = event => {
+    const value = event.target.value;
+    if (!/^[A-Za-z0-9!_-]{8}$/.test(value)) event.target.value = value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  };
+  $("join-code-input").addEventListener("input", normalizeCodeInput);
+  $("scanner-manual-code").addEventListener("input", normalizeCodeInput);
   $("join-code-input").addEventListener("keydown", event => { if (event.key === "Enter") joinRoomByCode($("join-code-input").value); });
   $("share-room-button").addEventListener("click", shareRoom);
   $("copy-room-code-button").addEventListener("click", copyRoomCode);
@@ -1412,6 +1556,10 @@ async function boot() {
     $("top-actions").hidden = true;
     $("tv-actions").hidden = false;
     profile = { name: "TV-Anzeige" };
+    if (initialJoinCode) {
+      state = createInitialState("tv-loading");
+      settings = { ...DEFAULT_SETTINGS };
+    }
   }
   wireEvents();
   render();
