@@ -475,6 +475,8 @@ function renderRoleList() {
       item.append(ownerTag);
     } else {
       const roleSelect = document.createElement("select");
+      roleSelect.className = "member-role-select";
+      roleSelect.setAttribute("aria-label", `Rolle von ${member.name || "Unbenannt"}`);
       roleSelect.dataset.memberUid = memberUid;
       roleSelect.dataset.memberField = "role";
       roleSelect.disabled = !canEdit;
@@ -492,6 +494,8 @@ function renderRoleList() {
       item.append(roleSelect);
 
       const teamSelect = document.createElement("select");
+      teamSelect.className = "member-team-select";
+      teamSelect.setAttribute("aria-label", `Team von ${member.name || "Unbenannt"}`);
       teamSelect.dataset.memberUid = memberUid;
       teamSelect.dataset.memberField = "team";
       teamSelect.disabled = !canEdit;
@@ -808,7 +812,15 @@ async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfi
     showToast("Als Spielleitung zuerst übertragen oder den bisherigen Raum löschen.");
     return;
   }
-  if (roomCode && roomCode !== normalized && !switchConfirmed && !confirm(`Du wechselst von Raum ${roomCode} zu ${normalized}. Deine Mitgliedschaft im bisherigen Raum wird beendet. Fortfahren?`)) return;
+  if (roomCode && roomCode !== normalized && !switchConfirmed) {
+    const confirmed = await askActionDialog({
+      title: "Raum wechseln?",
+      message: `Du wechselst von Raum ${roomCode} zu ${normalized}. Deine Mitgliedschaft im bisherigen Raum wird beendet.`,
+      confirmLabel: "Raum wechseln",
+      danger: true
+    });
+    if (!confirmed) return;
+  }
 
   pendingJoinCode = normalized;
   pendingJoinSwitchConfirmed = Boolean(roomCode && roomCode !== normalized) || switchConfirmed;
@@ -1185,22 +1197,35 @@ async function generateQr() {
   const url = inviteUrl(roomCode);
   showDialog("qr-dialog");
   $("qr-room-code").textContent = roomCode;
-  if (cachedQrUrl === url && $("qr-canvas").dataset.ready === "true") return;
+  const canvas = $("qr-canvas");
+  const context = canvas.getContext("2d");
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  if (cachedQrUrl === url && canvas.dataset.ready === "true") {
+    $("qr-status").textContent = "QR-Code ist bereit. Mit einem zweiten Gerät scannen.";
+    return;
+  }
+  $("qr-status").textContent = "QR-Code wird erstellt …";
+  canvas.dataset.ready = "false";
   if (!window.QRCode?.toCanvas) {
-    showToast("QR-Bibliothek konnte nicht geladen werden. Bitte Internetverbindung prüfen.");
+    $("qr-status").textContent = "QR-Bibliothek wurde nicht geladen. Prüfe die Internetverbindung oder verwende den Raumcode oben.";
+    showToast("QR-Bibliothek konnte nicht geladen werden.");
     return;
   }
   try {
-    await window.QRCode.toCanvas($("qr-canvas"), url, {
+    await window.QRCode.toCanvas(canvas, url, {
       width: 420,
-      margin: 2,
+      margin: 3,
       errorCorrectionLevel: "H",
       color: { dark: "#09131d", light: "#ffffff" }
     });
     cachedQrUrl = url;
-    $("qr-canvas").dataset.ready = "true";
+    canvas.dataset.ready = "true";
+    $("qr-status").textContent = "QR-Code ist bereit. Mit einem zweiten Gerät scannen.";
   } catch (error) {
     console.error(error);
+    $("qr-status").textContent = `QR-Code konnte nicht erstellt werden: ${error?.message || "unbekannter Fehler"}`;
     showToast("QR-Code konnte nicht erstellt werden.");
   }
 }
@@ -1223,7 +1248,8 @@ function extractRoomCode(value) {
 function askJoinConfirmation(code) {
   const normalized = extractRoomCode(code);
   if (!normalized || !/^(?:[A-Z0-9]{6,12}|[A-Za-z0-9!_-]{8})$/.test(normalized)) {
-    showToast("Der QR-Code enthält keinen gültigen Eisstock-Raumcode.");
+    $("scanner-status").textContent = "Dieser QR-Code ist kein Eisstock-Einladungslink. Erwarte einen Eisstock-Link oder einen gültigen Raumcode (6–12 Zeichen).";
+    showToast("Dieser QR-Code enthält keine Eisstock-Einladung.");
     return;
   }
   pendingJoinCode = normalized;
@@ -1232,6 +1258,7 @@ function askJoinConfirmation(code) {
 }
 
 async function startScanner() {
+  lastRejectedQr = "";
   if (!navigator.mediaDevices?.getUserMedia) {
     $("scanner-status").textContent = "Dieser Browser bietet keinen Kamerazugriff. Du kannst unten den Raumcode eingeben.";
     showDialog("scanner-dialog");
@@ -1288,6 +1315,10 @@ async function scanFrame() {
           stopScanner(true);
           askJoinConfirmation(code);
           return;
+        }
+        if (decoded !== lastRejectedQr) {
+          lastRejectedQr = decoded;
+          $("scanner-status").textContent = "QR-Code erkannt, aber keine Eisstock-Einladung. Bitte den QR-Code aus dem Eisstock-Raum scannen.";
         }
       }
     } catch (error) {
