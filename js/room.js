@@ -37,7 +37,7 @@ export function normalizeRoomCode(value) {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
-export function createRoomService(db, uid) {
+export function createRoomService(db, uid, firebaseApp = db.app) {
   const path = code => `rooms/${code}`;
   const roomRef = code => ref(db, path(code));
   const memberRef = (code, memberUid = uid) => ref(db, `${path(code)}/members/${memberUid}`);
@@ -262,10 +262,29 @@ export function createRoomService(db, uid) {
     if (!snapshot.exists()) return;
     const roomData = snapshot.val() || {};
     const creatorUid = roomData.meta?.creatorUid || roomData.meta?.ownerUid;
-    if (creatorUid !== uid) {
-      throw new Error("Nur der ursprüngliche Ersteller darf diesen Raum löschen.");
+
+    // Creator deletion stays a direct Realtime Database operation.
+    if (creatorUid === uid) {
+      await remove(roomRef(code));
+      return;
     }
-    await remove(roomRef(code));
+
+    // The callable re-checks membership atomically on the trusted server.
+    // The browser's participant count is only a UI hint and is never trusted.
+    if (!firebaseApp) throw new Error("Die Firebase-App ist nicht verfügbar.");
+    const { getFunctions, httpsCallable } = await import(
+      "https://www.gstatic.com/firebasejs/10.7.1/firebase-functions.js"
+    );
+    const functions = getFunctions(firebaseApp, "europe-west1");
+    const deleteRoomCallable = httpsCallable(functions, "deleteRoomIfAllowed");
+    try {
+      await deleteRoomCallable({ roomCode: code });
+    } catch (error) {
+      if (error?.code === "functions/not-found") {
+        throw new Error("Die sichere Löschfunktion für den letzten Teilnehmer ist noch nicht auf Firebase bereitgestellt. Sie muss einmalig mit dem Firebase-CLI deployt werden.");
+      }
+      throw error;
+    }
   }
 
   return {
