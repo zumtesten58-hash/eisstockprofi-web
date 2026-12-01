@@ -1,1 +1,35 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import {
+  browserLocalPersistence,
+  getAuth,
+  setPersistence,
+  signInAnonymously
+} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import { getDatabase } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+// Der Web-API-Key ist kein Datenbank-Passwort. Der eigentliche Zugriffsschutz
+// muss in Firebase Realtime Database Security Rules eingerichtet werden.
+export const firebaseConfig = {
+  apiKey: "AIzaSyB6J-4EwyyxuvL8L4kJsfLYBwhnd0xOX2U",
+  authDomain: "eisstock-live.firebaseapp.com",
+  projectId: "eisstock-live",
+  databaseURL: "https://eisstock-live-default-rtdb.europe-west1.firebasedatabase.app"
+};
+
+export async function connectFirebase({ viewer = false } = {}) {
+  // Das TV-Fenster erhält eine eigene anonyme Identität, getrennt vom normalen
+  // Browser-Login. Sie bleibt auf diesem Gerät stabil, ist aber keine Benutzerregistrierung.
+  const app = viewer ? initializeApp(firebaseConfig, "eisstock-tv-viewer") : initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  await setPersistence(auth, browserLocalPersistence);
+  if (!auth.currentUser) await signInAnonymously(auth);
+  else if (!viewer) await auth.authStateReady?.();
+  if (!auth.currentUser) throw new Error("Die anonyme Anmeldung konnte nicht abgeschlossen werden.");
+  return {
+    app,
+    auth,
+    db: getDatabase(app),
+    uid: auth.currentUser.uid
+  };
+}
 
