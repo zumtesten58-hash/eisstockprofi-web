@@ -67,15 +67,17 @@ export function loadAppearance() {
   const stored = readJson(KEYS.appearance, null);
   const backgroundColor = typeof stored?.backgroundColor === "string" && /^#[0-9a-f]{6}$/i.test(stored.backgroundColor)
     ? stored.backgroundColor
-    : "#0b1118";
-  return { backgroundColor };
+    : (stored?.theme === "light" ? "#f2f5f9" : "#0b1118");
+  const theme = stored?.theme === "light" ? "light" : "dark";
+  return { theme, backgroundColor };
 }
 
 export function saveAppearance(appearance) {
+  const theme = appearance?.theme === "light" ? "light" : "dark";
   const backgroundColor = typeof appearance?.backgroundColor === "string" && /^#[0-9a-f]{6}$/i.test(appearance.backgroundColor)
     ? appearance.backgroundColor
-    : "#0b1118";
-  return writeJson(KEYS.appearance, { backgroundColor });
+    : (theme === "light" ? "#f2f5f9" : "#0b1118");
+  return writeJson(KEYS.appearance, { theme, backgroundColor });
 }
 
 export function loadProfile() {
