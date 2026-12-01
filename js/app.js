@@ -231,6 +231,18 @@ function isRoomCreator() {
   return Boolean(roomCode && uid && creatorUid === uid);
 }
 
+function isOnlyRemainingMember() {
+  const current = currentMember();
+  return Boolean(
+    roomCode &&
+    uid &&
+    current &&
+    current.role !== "viewer" &&
+    Object.keys(members).length === 1 &&
+    Object.prototype.hasOwnProperty.call(members, uid)
+  );
+}
+
 function canManageRoom() {
   if (!roomCode || tvMode) return false;
   const role = currentRole();
@@ -432,8 +444,12 @@ function renderOnlinePanel() {
   $("advanced-entry").hidden = !active || meta.extendedMode || !isRoomOwner();
   $("advanced-mode-state").textContent = meta.extendedMode ? "Erweiterter Modus ist aktiv" : "Erweiterter Modus ist ausgeschaltet";
   $("room-admin-actions").hidden = !active;
-  $("delete-room-button").hidden = !isRoomCreator();
-  $("room-delete-hint").hidden = isRoomCreator();
+  const canDeleteRoom = isRoomCreator() || isOnlyRemainingMember();
+  $("delete-room-button").hidden = !canDeleteRoom;
+  $("room-delete-hint").hidden = canDeleteRoom;
+  $("room-delete-hint").textContent = isOnlyRemainingMember() && !isRoomCreator()
+    ? "Du bist das letzte verbliebene Mitglied. Die Serverfunktion prüft die Löschberechtigung endgültig."
+    : "Nur der ursprüngliche Ersteller oder das letzte verbliebene, nicht schreibgeschützte Mitglied kann löschen.";
   $("leave-room-button").hidden = false;
   $("leave-room-button").textContent = isRoomOwner() ? "Spielleitung übertragen & verlassen" : "Raum verlassen";
   $("tv-mode-button").disabled = !connected;
@@ -714,7 +730,7 @@ async function initializeOnline() {
     try {
       const connection = await connectFirebase({ viewer: tvMode });
       onlineError = "";
-      service = createRoomService(connection.db, connection.uid);
+      service = createRoomService(connection.db, connection.uid, connection.app);
       uid = connection.uid;
       onlineStatus = "offline";
 
@@ -845,6 +861,8 @@ function reportOnlineError(error) {
     showToast("Firebase hat den Zugriff verweigert. Prüfe, ob die aktuellen Realtime-Database-Regeln veröffentlicht sind.");
   } else if (/wurde nicht gefunden|not found/i.test(text)) {
     showToast(text);
+  } else if (/functions\/not-found|function.*not found/i.test(`${code} ${text}`)) {
+    showToast("Die Firebase-Serverfunktion ist noch nicht bereitgestellt. Bitte die im Repository dokumentierte einmalige Functions-Bereitstellung durchführen.");
   } else if (/network|offline|unavailable|disconnect/i.test(text) || /network|unavailable/i.test(code)) {
     showToast("Die Firebase-Datenbank ist momentan nicht erreichbar. Die App versucht die Verbindung automatisch wiederherzustellen.");
   } else {
@@ -1264,8 +1282,10 @@ async function leaveRoom() {
 }
 
 async function deleteCurrentRoom() {
-  if (!isRoomCreator()) {
-    showToast("Nur der ursprüngliche Raumersteller darf diesen Raum löschen.");
+  const isCreator = isRoomCreator();
+  const isSoleMember = isOnlyRemainingMember();
+  if (!isCreator && !isSoleMember) {
+    showToast("Nur der ursprüngliche Ersteller oder das letzte verbliebene, nicht schreibgeschützte Mitglied darf den Raum löschen.");
     return;
   }
   if (!service || !connected) {
@@ -1274,7 +1294,9 @@ async function deleteCurrentRoom() {
   }
   const confirmed = await askActionDialog({
     title: "Raum endgültig löschen?",
-    message: `Raum ${roomCode} und alle zugehörigen Daten werden dauerhaft gelöscht. Nur der ursprüngliche Raumersteller kann das bestätigen. Das kann nicht rückgängig gemacht werden.`,
+    message: isCreator
+      ? `Raum ${roomCode} und alle zugehörigen Daten werden endgültig gelöscht. Das kann nicht rückgängig gemacht werden.`
+      : `Du bist das einzige verbliebene Mitglied in Raum ${roomCode}. Die Serverfunktion prüft deine Berechtigung und löscht den Raum nur, wenn tatsächlich niemand anderer mehr Mitglied ist.`,
     confirmLabel: "Endgültig löschen",
     danger: true
   });
