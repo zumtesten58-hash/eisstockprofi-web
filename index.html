@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101722">
+  <meta name="description" content="Eisstock – digitale Spielstandanzeige für die Eisbahn.">
+  <title>Eisstock</title>
+  <link rel="icon" type="image/png" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="stylesheet" href="./css/styles.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+  <script type="module" src="./js/app.js"></script>
+</head>
+<body>
+  <div class="app-shell" id="app-shell">
+    <header class="topbar" id="topbar">
+      <div class="brand-block">
+        <div class="brand-mark" aria-hidden="true">E</div>
+        <div>
+          <div class="brand-name">Eisstock</div>
+          <div class="brand-subtitle" id="room-info">LOKALER SPIELSTAND</div>
+        </div>
+      </div>
+      <div class="top-actions" id="top-actions">
+        <button class="button button-quiet" id="new-game-button" type="button">Neues Spiel</button>
+        <button class="button button-primary" id="settings-button" type="button">Optionen</button>
+      </div>
+      <div class="tv-actions" id="tv-actions" hidden>
+        <span class="tv-live-dot">LIVE</span>
+        <button class="button button-quiet" id="tv-qr-button" type="button">Einladung / QR</button>
+        <button class="button button-primary" id="fullscreen-button" type="button">Vollbild</button>
+        <button class="button button-quiet" id="exit-tv-button" type="button">TV verlassen</button>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <section class="connection-strip" id="connection-strip" aria-live="polite">
+        <span class="connection-dot" id="connection-dot"></span>
+        <span id="connection-label">Lokaler Spielstand</span>
+        <span class="connection-extra" id="connection-extra"></span>
+      </section>
+
+      <section class="scoreboard" aria-label="Aktueller Spielstand">
+        <article class="team-card team-a" id="team-card-a">
+          <div class="team-heading">
+            <span class="team-indicator"></span>
+            <h2 id="team-name-a">Team A</h2>
+          </div>
+          <div class="game-score" id="game-score-a">0</div>
+          <div class="points-label">Punkte</div>
+          <div class="round-points" id="round-points-a">0</div>
+        </article>
+        <div class="score-separator" aria-hidden="true">:</div>
+        <article class="team-card team-b" id="team-card-b">
+          <div class="team-heading">
+            <span class="team-indicator"></span>
+            <h2 id="team-name-b">Team B</h2>
+          </div>
+          <div class="game-score" id="game-score-b">0</div>
+          <div class="points-label">Punkte</div>
+          <div class="round-points" id="round-points-b">0</div>
+        </article>
+      </section>
+
+      <section class="score-controls" id="score-controls" aria-label="Stöcke eintragen">
+        <div class="team-controls team-controls-a">
+          <div class="controls-title" id="controls-title-a">Team A</div>
+          <div class="stock-grid">
+            <button type="button" class="stock-button" data-team="A" data-count="1">1 Stock</button>
+            <button type="button" class="stock-button" data-team="A" data-count="2">2 Stöcke</button>
+            <button type="button" class="stock-button" data-team="A" data-count="3">3 Stöcke</button>
+            <button type="button" class="stock-button" data-team="A" data-count="4">4 Stöcke</button>
+          </div>
+        </div>
+        <div class="team-controls team-controls-b">
+          <div class="controls-title" id="controls-title-b">Team B</div>
+          <div class="stock-grid">
+            <button type="button" class="stock-button" data-team="B" data-count="1">1 Stock</button>
+            <button type="button" class="stock-button" data-team="B" data-count="2">2 Stöcke</button>
+            <button type="button" class="stock-button" data-team="B" data-count="3">3 Stöcke</button>
+            <button type="button" class="stock-button" data-team="B" data-count="4">4 Stöcke</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="history-controls" id="history-controls" aria-label="Spielstand korrigieren">
+        <button class="button button-secondary" id="undo-button" type="button">← Korrektur</button>
+        <button class="button button-secondary" id="redo-button" type="button">Vorwärts →</button>
+      </section>
+
+      <section class="event-panel" id="event-panel">
+        <div class="panel-heading">
+          <div>
+            <h2>Spielverlauf</h2>
+            <p>Die letzten Eintragungen und Korrekturen</p>
+          </div>
+          <button type="button" class="text-button" id="toggle-events-button" aria-expanded="false">Anzeigen</button>
+        </div>
+        <ol class="event-list" id="event-list" hidden></ol>
+      </section>
+
+      <footer class="app-footer" id="app-footer">
+        <span>Die Mannschaften zählen auf der Eisbahn – Eisstock hält den Spielstand fest.</span>
+        <div class="footer-actions">
+          <button class="text-button" id="export-image-button" type="button">Ergebnis als Bild</button>
+          <button class="text-button" id="print-button" type="button">Drucken / PDF</button>
+        </div>
+      </footer>
+    </main>
+
+    <section class="tv-footer" id="tv-footer" hidden>
+      <span id="tv-room-label">Eisstock · Live-Spielstand</span>
+      <span id="tv-last-update">Warte auf Aktualisierung …</span>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <dialog class="dialog settings-dialog" id="settings-dialog">
+    <div class="dialog-header">
+      <div>
+        <p class="eyebrow">Einstellungen</p>
+        <h2>Optionen</h2>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog="settings-dialog" aria-label="Schließen">×</button>
+    </div>
+    <div class="dialog-tabs" role="tablist" aria-label="Optionen">
+      <button class="dialog-tab active" id="tab-general" data-tab="general" type="button" role="tab" aria-selected="true">Allgemein</button>
+      <button class="dialog-tab" id="tab-online" data-tab="online" type="button" role="tab" aria-selected="false">Online-Raum</button>
+      <button class="dialog-tab" id="tab-advanced" data-tab="advanced" type="button" role="tab" aria-selected="false">Erweitert</button>
+    </div>
+
+    <section class="dialog-section" id="section-general" data-section="general">
+      <div class="form-grid two-columns">
+        <label class="field"><span>Team A</span><input id="setting-name-a" maxlength="24" autocomplete="off"></label>
+        <label class="field color-field"><span>Farbe A</span><input id="setting-color-a" type="color"></label>
+        <label class="field"><span>Team B</span><input id="setting-name-b" maxlength="24" autocomplete="off"></label>
+        <label class="field color-field"><span>Farbe B</span><input id="setting-color-b" type="color"></label>
+      </div>
+      <div class="form-grid two-columns">
+        <label class="field"><span>Wertung 1. Stock</span><input id="setting-p1" type="number" min="1" max="1000" step="1"></label>
+        <label class="field"><span>Wertung je weiterem Stock</span><input id="setting-pn" type="number" min="1" max="1000" step="1"></label>
+        <label class="field"><span>Punkte für einen Spielpunkt</span><input id="setting-pw" type="number" min="1" max="1000" step="1"></label>
+        <label class="field"><span>Sieg-Betrag (€)</span><input id="setting-pe" type="number" min="0" max="9999" step="0.01"></label>
+        <label class="field"><span>3:0-Betrag (€)</span><input id="setting-pe3" type="number" min="0" max="9999" step="0.01"></label>
+      </div>
+      <label class="check-field"><input id="setting-reset-zero" type="checkbox"><span>Gegner bei Spielpunkt auf 0 setzen</span></label>
+      <label class="check-field"><input id="setting-endless" type="checkbox"><span>Endloses Spiel (kein Sieg-Limit)</span></label>
+      <div class="dialog-actions">
+        <button class="button button-primary" id="save-settings-button" type="button">Einstellungen speichern</button>
+        <button class="button button-quiet" type="button" data-close-dialog="settings-dialog">Schließen</button>
+        <button class="button button-danger subtle-danger" id="defaults-button" type="button">Zurücksetzen</button>
+      </div>
+      <p class="form-hint" id="settings-hint">Bei einem Online-Raum werden die Einstellungen für alle Teilnehmer übernommen.</p>
+    </section>
+
+    <section class="dialog-section" id="section-online" data-section="online" hidden>
+      <label class="field"><span>Dein Name</span><input id="profile-name" maxlength="24" placeholder="Name für den Raum" autocomplete="nickname"></label>
+      <div class="online-status-card" id="online-status-card">
+        <strong id="online-status-title">Noch kein Online-Raum verbunden</strong>
+        <span id="online-status-text">Du kannst lokal spielen oder einen Raum erstellen.</span>
+      </div>
+      <div id="online-create-join">
+        <label class="field"><span>Veranstaltung / Runde (optional)</span><input id="series-name" maxlength="40" placeholder="z. B. Freitagabend"></label>
+        <button class="button button-primary full-width" id="create-room-button" type="button">Online-Raum erstellen</button>
+        <div class="join-row">
+          <label class="field"><span>Raumcode</span><input id="join-code-input" maxlength="12" placeholder="CODE EINGEBEN" autocomplete="off" autocapitalize="none"></label>
+          <button class="button button-secondary join-button" id="join-room-button" type="button">Beitreten</button>
+        </div>
+      </div>
+      <div id="online-room-controls" hidden>
+        <div class="room-code-card">
+          <span>DEIN RAUMCODE</span>
+          <strong id="room-code-value">----------</strong>
+          <div class="room-code-actions">
+            <button class="button button-primary" id="share-room-button" type="button">Teilen</button>
+            <button class="button button-secondary" id="copy-room-code-button" type="button">Code kopieren</button>
+            <button class="button button-quiet" id="copy-invite-link-button" type="button">Link kopieren</button>
+            <button class="button button-quiet" id="show-qr-button" type="button">QR-Code</button>
+          </div>
+        </div>
+        <div class="member-heading"><strong>Teilnehmer</strong><span id="member-count">0 / 50</span></div>
+        <ul class="member-list" id="member-list"></ul>
+        <div class="advanced-entry" id="advanced-entry">
+          <div><strong>Erweiterter Modus</strong><p>Rollen, Teams und Spielpause verwalten.</p></div>
+          <button class="button button-secondary" id="enable-advanced-button" type="button">Aktivieren</button>
+        </div>
+        <div class="room-admin-actions" id="room-admin-actions">
+          <button class="button button-secondary full-width" id="tv-mode-button" type="button">TV-Modus in neuem Fenster öffnen</button>
+          <button class="button button-danger full-width" id="leave-room-button" type="button">Raum verlassen</button>
+          <button class="button button-danger subtle-danger full-width" id="delete-room-button" type="button">Raum endgültig löschen</button>
+        </div>
+      </div>
+      <button class="button button-quiet full-width" id="scan-qr-button" type="button">QR-Code eines anderen Raums scannen</button>
+      <p class="form-hint">Eine kurzzeitige Unterbrechung entfernt dich nicht aus dem Raum. Erst „Raum verlassen“ beendet deine Mitgliedschaft.</p>
+    </section>
+
+    <section class="dialog-section" id="section-advanced" data-section="advanced" hidden>
+      <div class="online-status-card">
+        <strong id="advanced-mode-state">Erweiterter Modus ist ausgeschaltet</strong>
+        <span>Nur der Raumersteller kann den Modus aktivieren. Rollenänderungen gelten sofort für alle Geräte.</span>
+      </div>
+      <div id="advanced-controls" hidden>
+        <div class="advanced-toolbar">
+          <label class="check-field"><input id="pause-game-checkbox" type="checkbox"><span>Spiel pausieren und Punkteingaben sperren</span></label>
+          <button class="button button-secondary" id="transfer-owner-button" type="button">Spielleitung übertragen</button>
+        </div>
+        <p class="form-hint">Rollen: Stellvertreter (Verwaltung), Schiedsrichter (Korrektur und Pause), Punktezähler (Punkte eintragen), Spieler (keine Eingaben), Zuschauer (nur Anzeige).</p>
+        <ul class="member-list role-list" id="role-list"></ul>
+      </div>
+      <div class="archive-block">
+        <div class="member-heading"><strong>Spielarchiv</strong><span id="archive-count">0 Spiele</span></div>
+        <div id="archive-list" class="archive-list"></div>
+      </div>
+      <div class="stats-row" id="stats-row">
+        <div><strong id="stat-games">0</strong><span>Spiele</span></div>
+        <div><strong id="stat-a-wins">0</strong><span>Siege A</span></div>
+        <div><strong id="stat-b-wins">0</strong><span>Siege B</span></div>
+      </div>
+    </section>
+  </dialog>
+
+  <dialog class="dialog compact-dialog" id="qr-dialog">
+    <div class="dialog-header">
+      <div><p class="eyebrow">Einladung</p><h2>QR-Code zum Beitreten</h2></div>
+      <button class="icon-button" type="button" data-close-dialog="qr-dialog" aria-label="Schließen">×</button>
+    </div>
+    <div class="qr-wrap"><canvas id="qr-canvas" width="420" height="420" aria-label="Einladungs-QR-Code"></canvas></div>
+    <div class="qr-room-code" id="qr-room-code"></div>
+    <p class="form-hint">Scannen öffnet Eisstock und zeigt den Raumcode vor dem Beitritt an.</p>
+    <div class="dialog-actions"><button class="button button-primary full-width" id="qr-share-button" type="button">Teilen</button></div>
+  </dialog>
+
+  <dialog class="dialog compact-dialog" id="scanner-dialog">
+    <div class="dialog-header">
+      <div><p class="eyebrow">Kamera</p><h2>QR-Code scannen</h2></div>
+      <button class="icon-button" type="button" id="close-scanner-button" aria-label="Schließen">×</button>
+    </div>
+    <div class="scanner-frame"><video id="scanner-video" playsinline muted></video></div>
+    <p class="form-hint" id="scanner-status">Richte die Kamera auf den Eisstock-QR-Code.</p>
+    <label class="field"><span>Alternativ Raumcode eingeben</span><input id="scanner-manual-code" maxlength="12" placeholder="RAUMCODE" autocomplete="off"></label>
+    <div class="dialog-actions"><button class="button button-primary full-width" id="scanner-manual-join-button" type="button">Code prüfen</button></div>
+  </dialog>
+
+  <dialog class="dialog compact-dialog" id="confirm-join-dialog">
+    <div class="dialog-header"><div><p class="eyebrow">Einladung erkannt</p><h2>Raum beitreten?</h2></div><button class="icon-button" type="button" data-close-dialog="confirm-join-dialog" aria-label="Schließen">×</button></div>
+    <p>Erkannter Raumcode:</p>
+    <div class="detected-code" id="detected-room-code">----------</div>
+    <div class="dialog-actions"><button class="button button-primary full-width" id="confirm-join-button" type="button">Diesem Raum beitreten</button><button class="button button-quiet full-width" type="button" data-close-dialog="confirm-join-dialog">Abbrechen</button></div>
+  </dialog>
+
+  <dialog class="dialog compact-dialog" id="share-dialog">
+    <div class="dialog-header"><div><p class="eyebrow">Einladung</p><h2>Einladung kopieren</h2></div><button class="icon-button" type="button" data-close-dialog="share-dialog" aria-label="Schließen">×</button></div>
+    <label class="field"><span>Einladungstext</span><textarea id="share-text" rows="5" readonly></textarea></label>
+    <div class="dialog-actions"><button class="button button-primary full-width" id="copy-invite-button" type="button">Einladung kopieren</button></div>
+  </dialog>
+
+  <dialog class="dialog compact-dialog" id="winner-dialog">
+    <div class="winner-content"><p class="eyebrow">Spiel beendet</p><h2 id="winner-title">Sieg!</h2><div class="winner-score" id="winner-score">0 : 0</div><p id="winner-payment"></p><button class="button button-primary full-width" id="winner-new-game-button" type="button">Neues Spiel starten</button><button class="button button-quiet full-width" type="button" data-close-dialog="winner-dialog">Schließen</button></div>
+  </dialog>
+</body>
+</html>
