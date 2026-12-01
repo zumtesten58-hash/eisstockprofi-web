@@ -732,7 +732,7 @@ async function initializeOnline() {
         }
       });
 
-      if (initialJoinCode) {
+      if (initialJoinCode && !pendingJoinCode) {
         if (tvMode) {
           pendingJoinCode = initialJoinCode;
           pendingJoinSwitchConfirmed = false;
@@ -740,7 +740,7 @@ async function initializeOnline() {
           $("join-code-input").value = initialJoinCode;
           askJoinConfirmation(initialJoinCode);
         }
-      } else if (session.roomCode) {
+      } else if (!initialJoinCode && session.roomCode) {
         const cache = loadRoomCache(session.roomCode);
         if (cache?.state) state = normalizeState(cache.state);
         if (cache?.settings) settings = { ...DEFAULT_SETTINGS, ...cache.settings };
@@ -1686,6 +1686,11 @@ function wireEvents() {
   $("action-dialog-cancel").addEventListener("click", () => settleActionDialog(false));
   $("action-dialog-close").addEventListener("click", () => settleActionDialog(false));
   $("action-dialog").addEventListener("cancel", event => { event.preventDefault(); settleActionDialog(false); });
+  $("confirm-join-dialog").addEventListener("cancel", () => {
+    joinConfirmationRequired = false;
+    pendingJoinCode = "";
+    pendingJoinSwitchConfirmed = false;
+  });
   $("setting-background-color").addEventListener("input", event => {
     appearance = { ...appearance, backgroundColor: event.target.value };
     applyAppearance();
