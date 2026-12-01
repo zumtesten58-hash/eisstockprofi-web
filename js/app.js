@@ -61,6 +61,7 @@ let scannerContext = scannerCanvas.getContext("2d", { willReadFrequently: true }
 let scannerRunning = false;
 let wakeLock = null;
 let toastTimeout = 0;
+let tvControlsTimeout = 0;
 let activeDialog = null;
 let actionDialogResolver = null;
 let lastRejectedQr = "";
@@ -355,7 +356,10 @@ function render() {
   $("team-card-a").classList.toggle("winner-team", Boolean(state.win && tvWinner === "A"));
   $("team-card-b").classList.toggle("winner-team", Boolean(state.win && tvWinner === "B"));
   $("tv-qr-button").disabled = !roomCode;
-  $("fullscreen-button").textContent = document.fullscreenElement ? "Vollbild beenden" : "Vollbild";
+  const isFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  $("fullscreen-button").textContent = isFullscreen ? "Vollbild beenden" : "Vollbild";
+  $("tv-theme-button").textContent = appearance.theme === "light" ? "Dunkel" : "Hell";
+  $("tv-theme-button").title = appearance.theme === "light" ? "Zum dunklen Design wechseln" : "Zum hellen Design wechseln";
 
   renderEventHistory();
   renderOnlinePanel();
@@ -651,6 +655,40 @@ function applyAppearance() {
   document.documentElement.style.setProperty("--bg", color);
   if ($("setting-theme")) $("setting-theme").value = theme;
   if ($("setting-background-color")) $("setting-background-color").value = color;
+}
+
+function toggleTvTheme() {
+  const theme = appearance.theme === "light" ? "dark" : "light";
+  appearance = { theme, backgroundColor: theme === "light" ? "#f2f5f9" : "#0b1118" };
+  saveAppearance(appearance);
+  applyAppearance();
+  render();
+}
+
+function updateFullscreenUi() {
+  const isFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  document.body.classList.toggle("tv-fullscreen", Boolean(tvMode && isFullscreen));
+  $("fullscreen-button").textContent = isFullscreen ? "Vollbild beenden" : "Vollbild";
+  if (isFullscreen && tvMode) revealTvControls();
+  else {
+    window.clearTimeout(tvControlsTimeout);
+    document.body.classList.remove("tv-controls-visible");
+  }
+}
+
+function revealTvControls() {
+  if (!tvMode || !(document.fullscreenElement || document.webkitFullscreenElement)) return;
+  document.body.classList.add("tv-controls-visible");
+  window.clearTimeout(tvControlsTimeout);
+  tvControlsTimeout = window.setTimeout(() => {
+    document.body.classList.remove("tv-controls-visible");
+  }, 3500);
+}
+
+async function syncProfileNameToRoom() {
+  if (!roomCode || !profile.name || !service || !connected) return;
+  if (currentMember()) await service.updateMember(roomCode, uid, { name: profile.name });
+  if (membershipEnsuredCode !== roomCode) await handleOnlineConnected();
 }
 
 function saveCurrentState() {
@@ -1008,9 +1046,7 @@ async function saveSettingsAction() {
       if (!canEditRoomSettings) {
         profile = { name: cleanPlayerName($("profile-name").value) || profile.name };
         if (profile.name) saveProfile(profile);
-        if (connected && service && currentMember() && profile.name) {
-          await service.updateMember(roomCode, uid, { name: profile.name });
-        }
+        if (roomCode && connected && service && profile.name) await syncProfileNameToRoom();
         closeDialog("settings-dialog");
         showToast("Persönliches Design und Anzeigename gespeichert. Team-Einstellungen verwaltet die Spielleitung.");
         return;
@@ -1028,9 +1064,7 @@ async function saveSettingsAction() {
     }
     profile = { name: cleanPlayerName($("profile-name").value) || profile.name };
     if (profile.name) saveProfile(profile);
-    if (roomCode && profile.name && service && connected && currentMember()) {
-      await service.updateMember(roomCode, uid, { name: profile.name });
-    }
+    if (roomCode && connected && service && profile.name) await syncProfileNameToRoom();
     closeDialog("settings-dialog");
     showToast("Einstellungen gespeichert.");
   } catch (error) {
@@ -1476,7 +1510,11 @@ function askJoinConfirmation(code) {
   pendingJoinSwitchConfirmed = false;
   joinConfirmationRequired = true;
   $("detected-room-code").textContent = normalized;
+  const nameInput = $("join-display-name");
+  nameInput.value = profile.name || cleanPlayerName($("profile-name").value);
+  nameInput.setCustomValidity("");
   showDialog("confirm-join-dialog");
+  if (!nameInput.value) requestAnimationFrame(() => nameInput.focus());
 }
 
 async function ensureJsQrLibrary() {
@@ -1596,14 +1634,18 @@ async function enterTvMode() {
 
 async function toggleFullscreen() {
   try {
-    if (document.fullscreenElement) {
-      await document.exitFullscreen();
+    const currentFullscreen = document.fullscreenElement || document.webkitFullscreenElement;
+    if (currentFullscreen) {
+      if (document.exitFullscreen) await document.exitFullscreen();
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      else showToast("Vollbild kann in diesem Browser nur mit Esc beendet werden.");
     } else if (document.documentElement.requestFullscreen) {
       await document.documentElement.requestFullscreen();
       try { await screen.orientation?.lock?.("landscape"); } catch { /* Nicht von allen Geräten unterstützt. */ }
       await requestWakeLock();
     } else if (document.documentElement.webkitRequestFullscreen) {
       document.documentElement.webkitRequestFullscreen();
+      await requestWakeLock();
     } else {
       showToast("Vollbild wird von diesem Browser nicht unterstützt.");
     }
@@ -1781,7 +1823,29 @@ function wireEvents() {
     if (code) { stopScanner(true); askJoinConfirmation(code); }
     else showToast("Bitte einen gültigen Raumcode eingeben.");
   });
-  $("confirm-join-button").addEventListener("click", () => { const code = pendingJoinCode; joinConfirmationRequired = false; joinRoomByCode(code, { viewer: false }); });
+  $("confirm-join-button").addEventListener("click", async () => {
+    const name = cleanPlayerName($("join-display-name").value);
+    if (!name) {
+      showToast("Bitte gib einen Anzeigenamen oder Spitznamen ein.");
+      $("join-display-name").focus();
+      return;
+    }
+    const code = pendingJoinCode || $("detected-room-code").textContent;
+    if (!code) {
+      showToast("Der Einladungs-Raumcode fehlt. Bitte den QR-Code erneut scannen.");
+      return;
+    }
+    profile = { name };
+    saveProfile(profile);
+    $("profile-name").value = name;
+    $("confirm-join-button").disabled = true;
+    try {
+      joinConfirmationRequired = false;
+      await joinRoomByCode(code, { viewer: false });
+    } finally {
+      $("confirm-join-button").disabled = false;
+    }
+  });
   $("copy-invite-button").addEventListener("click", async () => {
     const text = $("share-text").value;
     try {
@@ -1810,6 +1874,7 @@ function wireEvents() {
   $("delete-room-button").addEventListener("click", deleteCurrentRoom);
   $("tv-mode-button").addEventListener("click", enterTvMode);
   $("fullscreen-button").addEventListener("click", toggleFullscreen);
+  $("tv-theme-button").addEventListener("click", toggleTvTheme);
   $("exit-tv-button").addEventListener("click", exitTvMode);
   $("winner-new-game-button").addEventListener("click", () => { closeDialog("winner-dialog"); newGame(); });
   $("export-image-button").addEventListener("click", exportResultImage);
@@ -1823,7 +1888,10 @@ function wireEvents() {
       try { await service.updateMember(roomCode, uid, { name }); } catch (error) { reportOnlineError(error); }
     }
   });
-  document.addEventListener("fullscreenchange", () => { $("fullscreen-button").textContent = document.fullscreenElement ? "Vollbild beenden" : "Vollbild"; });
+  document.addEventListener("fullscreenchange", updateFullscreenUi);
+  document.addEventListener("webkitfullscreenchange", updateFullscreenUi);
+  document.addEventListener("pointermove", revealTvControls, { passive: true });
+  document.addEventListener("pointerdown", revealTvControls, { passive: true });
   document.addEventListener("visibilitychange", async () => {
     if (!tvMode || document.visibilityState !== "visible") {
       try { await wakeLock?.release(); } catch { /* ignorieren */ }
