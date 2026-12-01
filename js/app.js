@@ -62,6 +62,7 @@ let toastTimeout = 0;
 let activeDialog = null;
 let actionDialogResolver = null;
 let lastRejectedQr = "";
+let ownerIdentityMismatchNotified = false;
 let lastWinnerDialogGameId = "";
 let cachedQrUrl = "";
 let pendingJoinCode = "";
@@ -163,6 +164,7 @@ function fillSettingsForm() {
   $("setting-color-b").value = settings.cb;
   $("setting-background-color").value = appearance.backgroundColor;
   $("setting-theme").value = appearance.theme;
+  $("shared-settings").hidden = Boolean(roomCode && !isRoomOwner());
   $("setting-p1").value = settings.p1;
   $("setting-pn").value = settings.pn;
   $("setting-pw").value = settings.pw;
@@ -171,11 +173,11 @@ function fillSettingsForm() {
   $("setting-reset-zero").checked = settings.r0;
   $("setting-endless").checked = settings.endless;
   $("profile-name").value = tvMode ? "TV-Anzeige" : profile.name;
-  const canEditRoomSettings = !roomCode || isRoomOwner() || (meta.extendedMode && currentRole() === "deputy");
+  const canEditRoomSettings = !roomCode || isRoomOwner();
   $("settings-hint").textContent = roomCode
     ? (canEditRoomSettings
-        ? "Online: Team-Einstellungen werden für alle Teilnehmer übernommen. Dein persönliches Design bleibt nur auf diesem Gerät."
-        : "Du kannst deinen Anzeigenamen und dein persönliches Design ändern. Team-Einstellungen verwaltet die Spielleitung.")
+        ? "Online: Teamnamen, Farben und Wertung gelten für alle. Dein persönliches Design bleibt nur auf diesem Gerät."
+        : "Du kannst deinen Anzeigenamen und dein persönliches Design ändern. Teamfarben und Spielregeln verwaltet die Spielleitung.")
     : "Lokal: Einstellungen und persönliches Design werden auf diesem Gerät gespeichert.";
   $("series-name").value = meta.seriesName || "";
 }
@@ -230,13 +232,13 @@ function canScore() {
   if (!roomCode) return true;
   if (!connected || meta.paused) return false;
   if (!meta.extendedMode) return currentRole() !== "viewer";
-  if (currentRole() === "player") return ["A", "B"].includes(currentMember()?.team);
-  return ["owner", "deputy", "referee", "scorer"].includes(currentRole());
+  return ["owner", "deputy", "referee", "scorer", "player", "member"].includes(currentRole());
 }
 
-function canScoreTeam(team) {
-  if (!canScore()) return false;
-  return !(roomCode && meta.extendedMode && currentRole() === "player") || currentMember()?.team === team;
+function canScoreTeam(_team) {
+  // In der Eisstockrunde dürfen alle berechtigten Teilnehmer für beide Teams schreiben.
+  // Die Teamzuordnung dient nur zur Anzeige und ist keine Schreibberechtigung.
+  return canScore();
 }
 
 function canCorrect() {
@@ -261,7 +263,7 @@ function roleLabel(role) {
     deputy: "Stellvertreter",
     referee: "Schiedsrichter",
     scorer: "Punktezähler",
-    player: "Spieler",
+    player: "Spieler / Schreiber",
     member: "Teilnehmer",
     viewer: "Zuschauer"
   })[role] || "Teilnehmer";
@@ -280,7 +282,6 @@ function render() {
   document.documentElement.style.setProperty("--team-a", settings.ca);
   document.documentElement.style.setProperty("--team-b", settings.cb);
   applyAppearance();
-  applyBackgroundColor(appearance.backgroundColor);
   $("print-meta").replaceChildren();
   const printLogo = document.createElement("img");
   printLogo.src = "./icon.png";
@@ -396,9 +397,7 @@ function renderOnlinePanel() {
     ? (connected ? `Verbunden mit Raum ${roomCode}` : `Raum ${roomCode} – offline`)
     : "Noch kein Online-Raum verbunden";
   $("online-status-text").textContent = active
-    ? (currentRole() === "player" && !["A", "B"].includes(currentMember()?.team)
-        ? "Du bist als Spieler eingetragen. Die Spielleitung muss dir Team A oder B zuordnen."
-        : (connected ? "Spielstand und Änderungen werden live synchronisiert." : "Du bleibst Mitglied. Sobald die Verbindung zurückkommt, wird synchronisiert."))
+    ? (connected ? "Spielstand und Änderungen werden live synchronisiert." : "Du bleibst Mitglied. Sobald die Verbindung zurückkommt, wird synchronisiert.")
     : "Du kannst lokal spielen oder einen Raum erstellen.";
   $("advanced-entry").hidden = !active || meta.extendedMode || !isRoomOwner();
   $("advanced-mode-state").textContent = meta.extendedMode ? "Erweiterter Modus ist aktiv" : "Erweiterter Modus ist ausgeschaltet";
@@ -642,6 +641,12 @@ async function initializeOnline() {
         if (!roomCode) return;
         const remoteRoom = await service.roomExists(roomCode);
         if (!remoteRoom) { handleRoomDeleted(); return; }
+        const cachedOwnerUid = loadRoomCache(roomCode)?.meta?.ownerUid;
+        const remoteOwnerUid = remoteRoom.meta?.ownerUid;
+        if (!ownerIdentityMismatchNotified && cachedOwnerUid && cachedOwnerUid === remoteOwnerUid && remoteOwnerUid !== uid && !remoteRoom.members?.[uid] && remoteRoom.members?.[remoteOwnerUid]?.role === "owner") {
+          ownerIdentityMismatchNotified = true;
+          showToast("Die Firebase-Anmeldung auf diesem Gerät hat eine andere Benutzer-ID. Der frühere Spielleiter-Eintrag ist noch im Raum. Du kannst als Teilnehmer weiterzählen; für Spielleiterrechte muss die ursprüngliche Anmeldung wiederhergestellt oder die Leitung übertragen werden.");
+        }
         if (membershipEnsuredCode !== roomCode) {
           if (!profile.name) {
             if (!tvMode) showSettings("online");
@@ -859,7 +864,7 @@ async function saveSettingsAction() {
     saveAppearance(appearance);
     applyAppearance();
     if (roomCode) {
-      const canEditRoomSettings = isRoomOwner() || (meta.extendedMode && currentRole() === "deputy");
+      const canEditRoomSettings = isRoomOwner();
       if (!canEditRoomSettings) {
         profile = { name: cleanPlayerName($("profile-name").value) || profile.name };
         if (profile.name) saveProfile(profile);
@@ -894,7 +899,7 @@ async function saveSettingsAction() {
 }
 
 async function resetSettings() {
-  const canResetShared = !roomCode || isRoomOwner() || (meta.extendedMode && currentRole() === "deputy");
+  const canResetShared = !roomCode || isRoomOwner();
   const confirmed = await askActionDialog({
     title: canResetShared ? "Einstellungen zurücksetzen?" : "Persönliches Design zurücksetzen?",
     message: canResetShared
@@ -908,7 +913,7 @@ async function resetSettings() {
   appearance = defaultAppearance;
   saveAppearance(appearance);
   applyAppearance();
-  if (roomCode && !isRoomOwner() && !(meta.extendedMode && currentRole() === "deputy")) {
+  if (roomCode && !isRoomOwner()) {
     fillSettingsForm();
     showToast("Persönliches Design zurückgesetzt. Team-Einstellungen kann nur die Spielleitung zurücksetzen.");
     return;
