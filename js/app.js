@@ -646,80 +646,128 @@ function updateConnectionStatus() {
   render();
 }
 
-async function initializeOnline() {
-  if (tvMode && !profile.name) profile = { name: "TV-Anzeige" };
-  try {
-    const connection = await connectFirebase({ viewer: tvMode });
-    onlineError = "";
-    service = createRoomService(connection.db, connection.uid);
-    uid = connection.uid;
-    connectionUnsubscribe = service.watchConnection(async value => {
-      connected = value;
-      updateConnectionStatus();
-      if (!connected) return;
-      try {
-        if (pendingJoinCode && pendingJoinCode !== roomCode && profile.name) {
-          await joinRoomByCode(pendingJoinCode, { quiet: true, viewer: tvMode, switchConfirmed: true });
-          return;
-        }
-        if (pendingJoinCode === roomCode) {
-          pendingJoinCode = "";
-          pendingJoinSwitchConfirmed = false;
-        }
-        if (!roomCode) return;
-        const remoteRoom = await service.roomExists(roomCode);
-        if (!remoteRoom) { handleRoomDeleted(); return; }
-        const cachedOwnerUid = loadRoomCache(roomCode)?.meta?.ownerUid;
-        const remoteOwnerUid = remoteRoom.meta?.ownerUid;
-        const previousOwner = remoteOwnerUid ? remoteRoom.members?.[remoteOwnerUid] : null;
-        const currentMemberBeforeJoin = remoteRoom.members?.[uid];
-        const sameLocalOwnerProfile = previousOwner?.name && currentMemberBeforeJoin?.name === previousOwner.name;
-        if (!ownerIdentityMismatchNotified && cachedOwnerUid && cachedOwnerUid === remoteOwnerUid && remoteOwnerUid !== uid && previousOwner?.role === "owner" && (!currentMemberBeforeJoin || sameLocalOwnerProfile)) {
-          ownerIdentityMismatchNotified = true;
-          showToast("Die Firebase-Anmeldung auf diesem Gerät hat eine andere Benutzer-ID. Der frühere Spielleiter-Eintrag ist noch im Raum. Du kannst als Teilnehmer weiterzählen; für Spielleiterrechte muss die ursprüngliche Anmeldung wiederhergestellt oder die Leitung übertragen werden.");
-        }
-        if (membershipEnsuredCode !== roomCode) {
-          if (!profile.name) {
-            if (!tvMode) showSettings("online");
-            return;
-          }
-          await service.joinRoom(roomCode, profile.name, { viewer: tvMode });
-          membershipEnsuredCode = roomCode;
-        }
-        await service.setPresence(roomCode, true);
-      } catch (error) {
-        reportOnlineError(error);
-      }
-    });
+async function handleOnlineConnected() {
+  if (!service || !connected) return;
 
-    if (initialJoinCode) {
-      pendingJoinCode = initialJoinCode;
-      if (!tvMode && !profile.name) {
-        $("join-code-input").value = initialJoinCode;
-        showSettings("online");
-      } else if (connected) {
-        await joinRoomByCode(initialJoinCode, { quiet: true, viewer: tvMode });
-      }
-    } else if (session.roomCode) {
-      const cache = loadRoomCache(session.roomCode);
-      if (cache?.state) state = normalizeState(cache.state);
-      if (cache?.settings) settings = { ...DEFAULT_SETTINGS, ...cache.settings };
-      activateRoom(session.roomCode, { alreadyJoined: false });
-    } else if (tvMode) {
-      showToast("Für den TV-Modus fehlt ein Raumcode.");
-    }
-  } catch (error) {
-    console.warn("Online-Funktionen nicht verfügbar:", error);
-    onlineError = error?.message || "Firebase konnte nicht gestartet werden.";
-    connected = false;
-    // Ein gespeicherter Online-Raum bleibt als Offline-Ansicht erkennbar.
-    // So werden Eingaben nicht versehentlich als lokales Spiel gespeichert.
-    if (!roomCode && session.roomCode) roomCode = session.roomCode;
-    updateConnectionStatus();
-    showToast(roomCode ? `Online-Verbindung nicht verfügbar: ${onlineError}` : `Firebase nicht verbunden: ${onlineError}`);
+  if (pendingJoinCode && pendingJoinCode !== roomCode && profile.name) {
+    const queuedCode = pendingJoinCode;
+    const switchConfirmed = pendingJoinSwitchConfirmed;
+    await joinRoomByCode(queuedCode, {
+      quiet: true,
+      viewer: tvMode,
+      switchConfirmed
+    });
+    return;
   }
+
+  if (pendingJoinCode === roomCode) {
+    pendingJoinCode = "";
+    pendingJoinSwitchConfirmed = false;
+  }
+  if (!roomCode) return;
+
+  const remoteRoom = await service.roomExists(roomCode);
+  if (!remoteRoom) {
+    handleRoomDeleted();
+    return;
+  }
+
+  const cachedOwnerUid = loadRoomCache(roomCode)?.meta?.ownerUid;
+  const remoteOwnerUid = remoteRoom.meta?.ownerUid;
+  const previousOwner = remoteOwnerUid ? remoteRoom.members?.[remoteOwnerUid] : null;
+  const currentMemberBeforeJoin = remoteRoom.members?.[uid];
+  const sameLocalOwnerProfile = previousOwner?.name && currentMemberBeforeJoin?.name === previousOwner.name;
+  if (!ownerIdentityMismatchNotified && cachedOwnerUid && cachedOwnerUid === remoteOwnerUid && remoteOwnerUid !== uid && previousOwner?.role === "owner" && (!currentMemberBeforeJoin || sameLocalOwnerProfile)) {
+    ownerIdentityMismatchNotified = true;
+    showToast("Die Firebase-Anmeldung auf diesem Gerät hat eine andere Benutzer-ID. Der frühere Spielleiter-Eintrag ist noch im Raum. Du kannst als Teilnehmer weiterzählen; für Spielleiterrechte muss die ursprüngliche Anmeldung wiederhergestellt oder die Leitung übertragen werden.");
+  }
+
+  if (membershipEnsuredCode !== roomCode) {
+    const memberName = tvMode ? "TV-Anzeige" : profile.name;
+    if (!memberName) {
+      if (!tvMode) showSettings("online");
+      return;
+    }
+    await service.joinRoom(roomCode, memberName, { viewer: tvMode });
+    membershipEnsuredCode = roomCode;
+  }
+  await service.setPresence(roomCode, true);
 }
 
+async function initializeOnline() {
+  if (onlineInitializationPromise) return onlineInitializationPromise;
+  if (service) {
+    if (connected) {
+      try { await handleOnlineConnected(); } catch (error) { reportOnlineError(error); }
+    }
+    return;
+  }
+
+  onlineStatus = "connecting";
+  onlineError = "";
+  updateConnectionStatus();
+
+  if (initialJoinCode && !pendingJoinCode) {
+    pendingJoinCode = initialJoinCode;
+    pendingJoinSwitchConfirmed = false;
+  }
+
+  onlineInitializationPromise = (async () => {
+    try {
+      const connection = await connectFirebase({ viewer: tvMode });
+      onlineError = "";
+      service = createRoomService(connection.db, connection.uid);
+      uid = connection.uid;
+      onlineStatus = "offline";
+
+      if (connectionUnsubscribe) connectionUnsubscribe();
+      connectionUnsubscribe = service.watchConnection(async value => {
+        connected = value;
+        onlineStatus = value ? "online" : "offline";
+        if (value) onlineError = "";
+        updateConnectionStatus();
+        if (!connected) return;
+        try {
+          await handleOnlineConnected();
+        } catch (error) {
+          reportOnlineError(error);
+        }
+      });
+
+      if (initialJoinCode) {
+        pendingJoinCode = initialJoinCode;
+        pendingJoinSwitchConfirmed = false;
+        if (!tvMode) $("join-code-input").value = initialJoinCode;
+      } else if (session.roomCode) {
+        const cache = loadRoomCache(session.roomCode);
+        if (cache?.state) state = normalizeState(cache.state);
+        if (cache?.settings) settings = { ...DEFAULT_SETTINGS, ...cache.settings };
+        activateRoom(session.roomCode, { alreadyJoined: false });
+      } else if (tvMode) {
+        showToast("Für den TV-Modus fehlt ein gültiger Raumcode.");
+      }
+      updateConnectionStatus();
+    } catch (error) {
+      console.warn("Online-Funktionen nicht verfügbar:", error);
+      onlineError = error?.message || "Firebase konnte nicht gestartet werden.";
+      onlineStatus = "error";
+      connected = false;
+      service = null;
+      if (connectionUnsubscribe) connectionUnsubscribe();
+      connectionUnsubscribe = null;
+      // Ein gespeicherter Online-Raum bleibt als Offline-Ansicht erkennbar.
+      if (!roomCode && session.roomCode) roomCode = session.roomCode;
+      updateConnectionStatus();
+      showToast(`Online-Verbindung konnte nicht gestartet werden: ${onlineError}`);
+    }
+  })();
+
+  try {
+    await onlineInitializationPromise;
+  } finally {
+    onlineInitializationPromise = null;
+  }
+}
 function activateRoom(code, { alreadyJoined = false } = {}) {
   const normalized = normalizeRoomCode(code);
   if (!/^(?:[A-Z0-9]{6,12}|[A-Za-z0-9!_-]{8})$/.test(normalized)) throw new Error("Der Raumcode ist ungültig.");
@@ -787,22 +835,35 @@ function handleRoomDeleted() {
 function reportOnlineError(error) {
   console.error(error);
   const text = error?.message || "Unbekannter Fehler";
-  if (/PERMISSION_DENIED|permission_denied/i.test(text)) {
-    showToast("Firebase hat die Aktion abgelehnt. Bitte die Datenbankregeln prüfen.");
+  const code = error?.code || "";
+
+  if (/PERMISSION_DENIED|permission_denied/i.test(text) || /permission-denied/i.test(code)) {
+    showToast("Firebase hat den Zugriff verweigert. Prüfe, ob die aktuellen Realtime-Database-Regeln veröffentlicht sind.");
+  } else if (/wurde nicht gefunden|not found/i.test(text)) {
+    showToast(text);
+  } else if (/network|offline|unavailable|disconnect/i.test(text) || /network|unavailable/i.test(code)) {
+    showToast("Die Firebase-Datenbank ist momentan nicht erreichbar. Die App versucht die Verbindung automatisch wiederherzustellen.");
   } else {
-    showToast(text.slice(0, 160));
+    showToast(text.slice(0, 190));
   }
 }
-
 async function createOnlineRoom() {
   const button = $("create-room-button");
-  if (!service || !connected) {
-    showToast(`Keine Firebase-Verbindung. ${onlineError || "Prüfe Internet, anonyme Anmeldung und Datenbankregeln."}`);
+  if (!service) {
+    showToast(onlineStatus === "error"
+      ? `Firebase ist nicht bereit: ${onlineError || "Verbindung fehlgeschlagen."}`
+      : "Firebase wird noch gestartet. Bitte warte auf den Status „Online bereit“.");
+    void initializeOnline();
     return;
   }
-  const name = cleanPlayerName($("profile-name").value);
+  if (!connected) {
+    showToast("Die Firebase-Anmeldung ist vorhanden, aber die Datenbankverbindung fehlt noch. Bitte kurz warten und erneut versuchen.");
+    return;
+  }
+
+  const name = cleanPlayerName($("profile-name").value || profile.name);
   if (!name) {
-    showToast("Bitte zuerst deinen Namen eingeben.");
+    showToast("Bitte einen Spitznamen eingeben.");
     $("profile-name").focus();
     return;
   }
@@ -828,27 +889,29 @@ async function createOnlineRoom() {
     button.textContent = "Online-Raum erstellen";
   }
 }
-
 async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfirmed = false } = {}) {
-  if (!service) {
-    if (!quiet) showToast("Die Online-Funktionen sind noch nicht bereit.");
+  const rawCode = String(code || "").trim();
+  const normalized = normalizeRoomCode(rawCode);
+  if (!rawCode) {
+    showToast("Bitte zuerst den Raumcode eingeben.");
     return;
   }
-  const normalized = normalizeRoomCode(code);
   if (!/^(?:[A-Z0-9]{6,12}|[A-Za-z0-9!_-]{8})$/.test(normalized)) {
-    showToast("Bitte einen gültigen Eisstock-Raumcode eingeben.");
+    showToast("Der Raumcode ist ungültig. Er muss 6 bis 12 Zeichen lang sein.");
     return;
   }
+
   const name = viewer ? "TV-Anzeige" : cleanPlayerName($("profile-name").value || profile.name);
   if (!name) {
     pendingJoinCode = normalized;
     $("join-code-input").value = normalized;
     showSettings("online");
-    showToast("Bitte zuerst deinen Namen eingeben.");
+    showToast("Bitte zuerst einen Spitznamen eingeben.");
     return;
   }
+
   if (roomCode && roomCode !== normalized && isRoomOwner()) {
-    showToast("Als Spielleitung zuerst übertragen oder den bisherigen Raum löschen.");
+    showToast("Als aktuelle Spielleitung musst du zuerst die Spielleitung übertragen oder den Raum löschen.");
     return;
   }
   if (roomCode && roomCode !== normalized && !switchConfirmed) {
@@ -863,11 +926,25 @@ async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfi
 
   pendingJoinCode = normalized;
   pendingJoinSwitchConfirmed = Boolean(roomCode && roomCode !== normalized) || switchConfirmed;
-  if (!connected) {
-    showToast("Warte auf Internetverbindung – der Beitritt wird danach versucht.");
+
+  if (!service) {
+    showToast(onlineStatus === "error"
+      ? `Firebase ist nicht bereit: ${onlineError || "Verbindung fehlgeschlagen."} Der Beitritt bleibt vorgemerkt.`
+      : "Firebase wird noch gestartet. Der Beitritt wird automatisch fortgesetzt, sobald die Verbindung bereit ist.");
+    void initializeOnline();
     return;
   }
+  if (!connected) {
+    showToast("Die App ist angemeldet, aber die Datenbank ist noch nicht erreichbar. Der Beitritt wird vorgemerkt.");
+    return;
+  }
+
   try {
+    // Check existence before changing the current membership. This separates
+    // an unknown room code from Firebase initialization/network failures.
+    const targetRoom = await service.roomExists(normalized);
+    if (!targetRoom) throw new Error(`Kein Raum mit dem Code ${normalized} gefunden. Bitte den Code prüfen.`);
+
     if (!viewer) {
       profile = { name };
       saveProfile(profile);
@@ -875,7 +952,11 @@ async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfi
     const previousRoom = roomCode && roomCode !== normalized ? roomCode : "";
     await service.joinRoom(normalized, name, { viewer });
     if (previousRoom) {
-      try { await service.leaveRoom(previousRoom); } catch (error) { console.warn("Vorheriger Raum konnte nicht vollständig verlassen werden:", error); }
+      try {
+        await service.leaveRoom(previousRoom);
+      } catch (error) {
+        console.warn("Vorheriger Raum konnte nicht vollständig verlassen werden:", error);
+      }
     }
     membershipEnsuredCode = normalized;
     activateRoom(normalized, { alreadyJoined: true });
@@ -886,10 +967,13 @@ async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfi
     pendingJoinSwitchConfirmed = false;
     showToast(`Du bist Raum ${normalized} beigetreten.`);
   } catch (error) {
+    if (pendingJoinCode === normalized) {
+      pendingJoinCode = "";
+      pendingJoinSwitchConfirmed = false;
+    }
     reportOnlineError(error);
   }
 }
-
 async function saveSettingsAction() {
   try {
     const next = validateSettingsForm();
