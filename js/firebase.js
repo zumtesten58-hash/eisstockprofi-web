@@ -2,6 +2,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebas
 import {
   browserLocalPersistence,
   getAuth,
+  onAuthStateChanged,
   setPersistence,
   signInAnonymously
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
@@ -26,15 +27,21 @@ export async function connectFirebase({ viewer = false } = {}) {
   // Erst die Wiederherstellung aus browserLocalPersistence abwarten.
   // Andernfalls kann currentUser vor dem Abschluss der Initialisierung noch
   // null sein und unnötig eine neue anonyme UID erzeugt werden.
-  if (typeof auth.authStateReady === "function") {
-    await auth.authStateReady();
-  }
+  const waitForInitialAuthState = () => {
+    if (typeof auth.authStateReady === "function") return auth.authStateReady();
+    return new Promise((resolve, reject) => {
+      const unsubscribe = onAuthStateChanged(
+        auth,
+        () => { unsubscribe(); resolve(); },
+        error => { unsubscribe(); reject(error); }
+      );
+    });
+  };
 
+  await waitForInitialAuthState();
   if (!auth.currentUser) {
     await signInAnonymously(auth);
-    if (typeof auth.authStateReady === "function") {
-      await auth.authStateReady();
-    }
+    await waitForInitialAuthState();
   }
 
   if (!auth.currentUser) {
