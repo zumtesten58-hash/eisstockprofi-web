@@ -379,12 +379,12 @@ function renderEventHistory() {
 }
 
 function describeEvent(event) {
-  const player = event.player ? `${event.player}: ` : "";
-  if (event.type === "stock") return `${player}${event.count} ${event.count === 1 ? "Stock" : "Stöcke"} für ${event.team === "A" ? settings.na : settings.nb}`;
-  if (event.type === "undo") return `${player}Eintrag korrigiert`;
-  if (event.type === "redo") return `${player}Korrektur wiederhergestellt`;
-  if (event.type === "new-game") return `${player}Neues Spiel gestartet`;
-  return `${player}Spielaktion`;
+  // Do not display stored operator names: older events may contain real names.
+  if (event.type === "stock") return `${event.count} ${event.count === 1 ? "Stock" : "Stöcke"} für ${event.team === "A" ? settings.na : settings.nb}`;
+  if (event.type === "undo") return "Eintrag korrigiert";
+  if (event.type === "redo") return "Korrektur wiederhergestellt";
+  if (event.type === "new-game") return "Neues Spiel gestartet";
+  return "Spielaktion";
 }
 
 function renderOnlinePanel() {
@@ -427,7 +427,8 @@ function renderMemberList() {
     item.className = "member-row";
     const name = document.createElement("span");
     name.className = "member-name";
-    name.textContent = member.name || "Unbenannt";
+    const displayName = memberUid === uid ? (profile.name || "Spieler") : (member.name || "Spieler");
+    name.textContent = displayName;
     const role = document.createElement("span");
     role.className = "role-chip";
     role.textContent = roleLabel(member.role);
@@ -467,7 +468,8 @@ function renderRoleList() {
     item.className = "member-row";
     const name = document.createElement("span");
     name.className = "member-name";
-    name.textContent = member.name || "Unbenannt";
+    const displayName = memberUid === uid ? (profile.name || "Spieler") : (member.name || "Spieler");
+    name.textContent = displayName;
     item.append(name);
 
     if (memberUid === meta.ownerUid) {
@@ -478,7 +480,7 @@ function renderRoleList() {
     } else {
       const roleSelect = document.createElement("select");
       roleSelect.className = "member-role-select";
-      roleSelect.setAttribute("aria-label", `Rolle von ${member.name || "Unbenannt"}`);
+      roleSelect.setAttribute("aria-label", `Rolle von ${displayName}`);
       roleSelect.dataset.memberUid = memberUid;
       roleSelect.dataset.memberField = "role";
       roleSelect.disabled = !canEdit;
@@ -497,7 +499,7 @@ function renderRoleList() {
 
       const teamSelect = document.createElement("select");
       teamSelect.className = "member-team-select";
-      teamSelect.setAttribute("aria-label", `Team von ${member.name || "Unbenannt"}`);
+      teamSelect.setAttribute("aria-label", `Team von ${displayName}`);
       teamSelect.dataset.memberUid = memberUid;
       teamSelect.dataset.memberField = "team";
       teamSelect.disabled = !canEdit;
@@ -1233,18 +1235,43 @@ async function generateQr() {
   }
   $("qr-status").textContent = "QR-Code wird erstellt …";
   canvas.dataset.ready = "false";
-  if (!window.QRCode?.toCanvas) {
-    $("qr-status").textContent = "QR-Bibliothek wurde nicht geladen. Prüfe die Internetverbindung oder verwende den Raumcode oben.";
-    showToast("QR-Bibliothek konnte nicht geladen werden.");
+  if (typeof window.qrcode !== "function") {
+    $("qr-status").textContent = "Die lokale QR-Funktion ist nicht verfügbar. Bitte lade die App neu.";
+    showToast("QR-Funktion konnte nicht gestartet werden.");
     return;
   }
   try {
-    await window.QRCode.toCanvas(canvas, url, {
-      width: 420,
-      margin: 3,
-      errorCorrectionLevel: "H",
-      color: { dark: "#09131d", light: "#ffffff" }
-    });
+    // Select the smallest QR version that fits the invitation URL with high error correction.
+    let qr = null;
+    for (let version = 1; version <= 40; version++) {
+      const candidate = window.qrcode(version, "H");
+      candidate.addData(url);
+      try {
+        candidate.make();
+        qr = candidate;
+        break;
+      } catch (error) {
+        if (!/code length overflow/i.test(String(error?.message || error))) throw error;
+      }
+    }
+    if (!qr) throw new Error("Der Einladungslink ist zu lang für einen QR-Code.");
+
+    const moduleCount = qr.getModuleCount();
+    const quietZone = 4;
+    const moduleSize = canvas.width / (moduleCount + quietZone * 2);
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = "#09131d";
+    for (let row = 0; row < moduleCount; row++) {
+      for (let col = 0; col < moduleCount; col++) {
+        if (!qr.isDark(row, col)) continue;
+        const x1 = Math.round((col + quietZone) * moduleSize);
+        const y1 = Math.round((row + quietZone) * moduleSize);
+        const x2 = Math.round((col + quietZone + 1) * moduleSize);
+        const y2 = Math.round((row + quietZone + 1) * moduleSize);
+        context.fillRect(x1, y1, Math.max(1, x2 - x1), Math.max(1, y2 - y1));
+      }
+    }
     cachedQrUrl = url;
     canvas.dataset.ready = "true";
     $("qr-status").textContent = "QR-Code ist bereit. Mit einem zweiten Gerät scannen.";
