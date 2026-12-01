@@ -86,17 +86,17 @@ export function loadProfile() {
   const rawName = typeof value.name === "string" ? value.name.trim().slice(0, 24) : "";
   // Früher automatisch erzeugte Spielernummern sind kein bewusst gewählter Name.
   // Sie werden einmalig entfernt, damit der nächste Beitritt nach einem Namen fragt.
-  const name = /^Spieler[\s_-]*\d{6}$/i.test(rawName) ? "" : rawName;
-  const profile = { name };
-  if (stored?.version !== 4 || rawName !== name) {
-    writeJson(KEYS.profile, { version: 4, value: profile });
-  }
+  // Version 5 is a deliberate privacy reset: no old default or previously
+  // entered full name is carried into a room. The user chooses a fresh label.
+  if (stored?.version === 5) return { name: rawName };
+  const profile = { name: "" };
+  writeJson(KEYS.profile, { version: 5, value: profile });
   return profile;
 }
 
 export function saveProfile(profile) {
   const name = typeof profile?.name === "string" ? profile.name.trim().slice(0, 24) : "";
-  return writeJson(KEYS.profile, { version: 4, value: { name } });
+  return writeJson(KEYS.profile, { version: 5, value: { name } });
 }
 
 export function loadSession() {
