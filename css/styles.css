@@ -175,21 +175,24 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   max-height: min(88vh, 900px);
   padding: 0;
   overflow: auto;
+  scrollbar-width: none;
   border: 1px solid #35495c;
   border-radius: 20px;
   color: var(--text);
   background: #101a25;
   box-shadow: 0 28px 90px rgba(0, 0, 0, .62);
 }
+.dialog::-webkit-scrollbar, html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; width: 0; height: 0; }
+html, body { scrollbar-width: none; }
 .dialog::backdrop { background: rgba(2, 7, 12, .78); backdrop-filter: blur(4px); }
 .dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 20px 21px 14px; border-bottom: 1px solid rgba(150, 175, 197, .13); }
 .dialog-header h2 { margin: 2px 0 0; font-size: 21px; letter-spacing: -.03em; }
 .eyebrow { margin: 0; color: #86cdee; font-size: 10px; font-weight: 900; letter-spacing: .16em; text-transform: uppercase; }
-.icon-button { display: grid; width: 38px; height: 38px; place-items: center; border: 1px solid var(--line); border-radius: 11px; color: #d7e3ed; background: #1b2a38; font-size: 25px; line-height: 1; cursor: pointer; }
+.icon-button { display: grid; width: 38px; height: 38px; padding: 0 0 2px; place-items: center; border: 1px solid var(--line); border-radius: 11px; color: #d7e3ed; background: #1b2a38; font-family: Arial, Helvetica, sans-serif; font-size: 25px; font-weight: 400; line-height: 1; cursor: pointer; }
 .dialog-tabs { display: flex; gap: 5px; padding: 11px 18px 0; }
 .dialog-tab { flex: 1; min-height: 38px; border: 1px solid transparent; border-radius: 9px; color: #94a6b5; background: transparent; font-size: 12px; font-weight: 850; cursor: pointer; }
 .dialog-tab.active { border-color: #32485b; color: #e8f5fc; background: #1b2b3a; }
-.dialog-section { display: flex; flex-direction: column; gap: 15px; padding: 17px 20px 21px; }
+.dialog-section { display: flex; flex-direction: column; gap: 18px; padding: 19px 20px 22px; }
 .form-grid { display: grid; gap: 12px; }
 .two-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .field { display: flex; min-width: 0; flex-direction: column; gap: 6px; color: #aab9c7; font-size: 11px; font-weight: 800; }
@@ -204,8 +207,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .check-field input { width: 18px; height: 18px; accent-color: #77c9ef; }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 3px; }
 .form-hint { margin: 0; color: #8093a4; font-size: 11px; line-height: 1.55; }
-.online-status-card { display: flex; flex-direction: column; gap: 5px; padding: 13px; border: 1px solid #2d4356; border-radius: 12px; background: #172635; }
-#online-create-join { display: grid; gap: 14px; }
+.online-status-card { display: flex; flex-direction: column; gap: 7px; padding: 14px 15px; border: 1px solid #2d4356; border-radius: 13px; background: #172635; }
+#online-create-join { display: grid; gap: 16px; }
+#online-room-controls:not([hidden]) { display: grid; gap: 17px; }
 #online-create-join > .field { margin: 0; }
 #online-create-join > #create-room-button { width: 100%; min-height: 52px; white-space: normal; }
 #online-create-join > .join-row { margin-top: 1px; }
@@ -221,11 +225,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .room-code-card { padding: 16px 13px; border: 1px solid #33495b; border-radius: 15px; background: #162634; text-align: center; }
 .room-code-card > span { display: block; color: #8fa6b6; font-size: 9px; font-weight: 900; letter-spacing: .16em; }
 .room-code-card > strong { display: block; margin: 6px 0 13px; color: #9be4ff; font-size: clamp(20px, 5vw, 27px); font-weight: 900; letter-spacing: .08em; overflow-wrap: anywhere; }
-.room-code-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
-.room-code-actions .button { min-height: 39px; padding: 8px 5px; font-size: 11px; }
+.room-code-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.room-code-actions .button { min-height: 42px; padding: 8px 7px; font-size: 11px; }
 .member-heading { display: flex; justify-content: space-between; align-items: center; color: #dfe8ef; font-size: 12px; }
 .member-heading span { color: #8ea1b0; font-size: 11px; }
-.member-list { display: grid; gap: 6px; margin: -7px 0 0; padding: 0; list-style: none; }
+.participants-panel { display: flex; min-width: 0; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid #2d4356; border-radius: 13px; background: rgba(18, 30, 42, .62); }
+.member-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .member-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name status" "role owner"; align-items: center; gap: 5px 10px; min-height: 48px; padding: 10px 12px; border: 1px solid #273a4b; border-radius: 11px; background: #152330; font-size: 12px; }
 .member-name { grid-area: name; overflow: hidden; min-width: 0; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .member-presence { grid-area: status; display: flex; align-items: center; justify-self: end; gap: 5px; color: #8fa1af; font-size: 10px; white-space: nowrap; }
@@ -234,11 +239,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .member-presence.grace::before { background: #f2bf59; }
 .role-chip { grid-area: role; color: #9fcce1; font-size: 10px; }
 .member-owner-mark { grid-area: owner; justify-self: end; font-size: 12px; }
-.role-list .member-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "name name" "role role" "role-select team-select" "remove remove"; gap: 9px; padding: 13px; }
+.role-list .member-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "name name" "role-select role-select" "remove remove"; gap: 10px; padding: 13px; }
 .role-list .member-name { grid-area: name; }
 .role-list .member-row select { width: 100%; min-height: 42px; padding: 7px 9px; font-size: 12px; }
 .role-list .member-row .member-role-select { grid-area: role-select; }
-.role-list .member-row .member-team-select { grid-area: team-select; }
 .role-list .member-row .role-chip { grid-area: role; }
 .role-list .member-row .remove-member { grid-area: remove; justify-self: end; min-height: 34px; padding: 6px 10px; }
 .member-row select { width: 120px; min-height: 33px; padding: 4px 6px; border: 1px solid #354b5d; border-radius: 7px; color: #e8f0f6; background: #1c2c3a; font-size: 10px; }
@@ -246,7 +250,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .advanced-entry { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; border: 1px solid #344a5d; border-radius: 12px; background: #162634; }
 .advanced-entry strong { font-size: 12px; }
 .advanced-entry p { margin: 3px 0 0; color: #91a3b2; font-size: 10px; }
-.room-admin-actions { display: grid; gap: 8px; }
+.room-admin-actions { display: grid; gap: 10px; margin-top: 3px; padding-top: 16px; border-top: 1px solid #2b3e50; }
+#room-delete-hint { margin-top: -2px; }
 .advanced-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .role-help { padding: 13px 15px; border: 1px solid #2d4356; border-radius: 12px; background: #172635; color: #b7c5d1; font-size: 11px; line-height: 1.5; }
 .role-help > strong { color: #e7eff6; font-size: 12px; }
@@ -340,7 +345,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .footer-actions { justify-content: flex-start; }
   .dialog-section { padding: 14px 15px 17px; }
   .dialog-header { padding: 17px 16px 12px; }
-  .room-code-actions { grid-template-columns: 1fr 1fr; }
+  .room-code-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .personal-appearance { grid-template-columns: minmax(0, 1fr) minmax(100px, 120px); }
   .personal-appearance-copy { grid-column: 1 / -1; }
   .personal-appearance > button { grid-column: 1 / -1; }
@@ -427,6 +432,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 :root[data-theme="light"] .event-panel,
 :root[data-theme="light"] .online-status-card,
 :root[data-theme="light"] .room-code-card,
+:root[data-theme="light"] .participants-panel,
 :root[data-theme="light"] .member-row,
 :root[data-theme="light"] .advanced-entry,
 :root[data-theme="light"] .archive-item,
