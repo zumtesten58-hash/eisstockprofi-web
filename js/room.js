@@ -54,6 +54,7 @@ export function createRoomService(db, uid) {
         meta: {
           schemaVersion: 2,
           ownerUid: uid,
+          creatorUid: uid,
           extendedMode: false,
           paused: false,
           seriesId: crypto.randomUUID(),
@@ -107,6 +108,16 @@ export function createRoomService(db, uid) {
       roomMeta = { ...roomMeta, ownerUid: claimedOwnerUid };
       roomData.meta = roomMeta;
     }
+
+    // Preserve the original room creator separately from the current owner.
+    // Backfill older rooms while their current owner is present.
+    if (!roomMeta.creatorUid && roomMeta.ownerUid === uid) {
+      const creatorRef = ref(db, `${path(code)}/meta/creatorUid`);
+      const creatorTransaction = await runTransaction(creatorRef, current => current || uid, { applyLocally: false });
+      roomMeta = { ...roomMeta, creatorUid: creatorTransaction.snapshot.val() || uid };
+      roomData.meta = roomMeta;
+    }
+
     const members = roomData.members || {};
     const alreadyMember = Object.prototype.hasOwnProperty.call(members, uid);
 
@@ -241,6 +252,13 @@ export function createRoomService(db, uid) {
   }
 
   async function deleteRoom(code) {
+    const snapshot = await get(roomRef(code));
+    if (!snapshot.exists()) return;
+    const roomData = snapshot.val() || {};
+    const creatorUid = roomData.meta?.creatorUid || roomData.meta?.ownerUid;
+    if (creatorUid !== uid) {
+      throw new Error("Nur der ursprüngliche Ersteller darf diesen Raum löschen.");
+    }
     await remove(roomRef(code));
   }
 
