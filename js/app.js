@@ -470,7 +470,7 @@ function formatPresence(memberUid) {
 }
 
 function getMemberDisplayName(memberUid, member) {
-  if (memberUid === uid) return profile.name || "Spieler";
+  if (memberUid === uid) return cleanPlayerName(profile.name) || "Name fehlt";
   // A previously cached owner UID can identify the old profile after the
   // browser's anonymous Firebase identity has changed. Never display that
   // stale account's old personal name again on this device.
@@ -478,7 +478,8 @@ function getMemberDisplayName(memberUid, member) {
   if (memberUid && memberUid === meta.ownerUid && memberUid !== uid && cachedOwnerUid === memberUid) {
     return "Frühere Anmeldung";
   }
-  return member?.name || "Spieler";
+  const storedName = cleanPlayerName(member?.name);
+  return !storedName || /^Spieler-\d{6}$/i.test(storedName) ? "Name fehlt" : storedName;
 }
 
 function renderMemberList() {
