@@ -47,13 +47,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .brand-block { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .brand-mark {
   display: block;
-  width: 112px;
-  height: 42px;
+  width: 52px;
+  height: 52px;
   flex: 0 0 auto;
-  border-radius: 9px;
-  object-fit: cover;
-  object-position: center center;
-  box-shadow: 0 5px 16px rgba(0, 170, 230, .18);
+  object-fit: contain;
+  object-position: center;
+  border-radius: 0;
+  background: transparent;
 }
 .brand-name { font-size: 19px; font-weight: 850; letter-spacing: -.035em; }
 .brand-subtitle { margin-top: 2px; color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .12em; }
@@ -288,7 +288,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 
 .tv-mode .app-shell { display: flex; width: 100%; min-height: 100vh; flex-direction: column; padding: 0 clamp(16px, 3vw, 54px) 15px; }
 .tv-mode .topbar { min-height: 70px; flex-wrap: wrap; padding: 10px 0; }
-.tv-mode .brand-mark { width: 96px; height: 36px; }
+.shared-settings { display: flex; flex-direction: column; gap: 15px; }
+.tv-mode .brand-mark { width: 52px; height: 52px; }
 .tv-mode .tv-actions { flex: 1 1 100%; justify-content: flex-start; gap: 10px; }
 .tv-mode .brand-name { font-size: 16px; }
 .tv-mode .brand-subtitle { display: none; }
@@ -313,7 +314,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 @media (max-width: 650px) {
   .app-shell { padding: 0 12px 14px; }
   .topbar { min-height: 67px; gap: 8px; }
-  .brand-mark { width: 94px; height: 36px; border-radius: 9px; }
+  .brand-mark { width: 48px; height: 48px; border-radius: 0; }
   .brand-name { font-size: 17px; }
   .brand-subtitle { font-size: 8px; letter-spacing: .08em; }
   .top-actions { gap: 6px; }
@@ -380,7 +381,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .topbar, .connection-strip, .score-controls, .history-controls, .event-panel, .app-footer, .tv-footer, .toast { display: none !important; }
   #main-content { display: block !important; width: 100%; }
   .print-meta { display: flex; align-items: center; gap: 7mm; margin: 0 0 10mm; padding: 0 0 5mm; border-bottom: 1px solid #cbd5df; color: #17212b; }
-  .print-meta img { width: 42mm; height: 15mm; object-fit: cover; object-position: center center; border-radius: 2mm; }
+  .print-meta img { width: 22mm; height: 22mm; object-fit: contain; object-position: center; border-radius: 0; background: transparent; }
   .print-meta div { display: flex; flex-direction: column; gap: 2mm; }
   .print-meta strong { font-size: 19pt; }
   .print-meta span { color: #526170; font-size: 9pt; }
