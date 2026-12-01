@@ -72,6 +72,7 @@ let jsQrLibraryPromise = null;
 let pendingJoinCode = "";
 let pendingJoinSwitchConfirmed = false;
 let joinConfirmationRequired = false;
+let joinInProgress = false;
 
 function showToast(message) {
   const toast = $("toast");
@@ -693,16 +694,26 @@ function updateConnectionStatus() {
 }
 
 async function handleOnlineConnected() {
-  if (!service || !connected) return;
+  if (!service || !connected || joinInProgress) return;
+
+  // Beim Öffnen eines Einladungslinks wird erst die bewusste Namenseingabe
+  // abgeschlossen. Bis dahin darf kein alter gespeicherter Raum automatisch
+  // im Hintergrund wieder verbunden werden.
+  if (!tvMode && initialJoinCode && !membershipEnsuredCode) return;
 
   if (pendingJoinCode && pendingJoinCode !== roomCode && profile.name && !joinConfirmationRequired) {
     const queuedCode = pendingJoinCode;
     const switchConfirmed = pendingJoinSwitchConfirmed;
-    await joinRoomByCode(queuedCode, {
-      quiet: true,
-      viewer: tvMode,
-      switchConfirmed
-    });
+    joinInProgress = true;
+    try {
+      await joinRoomByCode(queuedCode, {
+        quiet: true,
+        viewer: tvMode,
+        switchConfirmed
+      });
+    } finally {
+      joinInProgress = false;
+    }
     return;
   }
 
@@ -1835,10 +1846,13 @@ function wireEvents() {
     saveProfile(profile);
     $("profile-name").value = name;
     $("confirm-join-button").disabled = true;
+    if (joinInProgress) return;
+    joinInProgress = true;
     try {
       joinConfirmationRequired = false;
       await joinRoomByCode(code, { viewer: false });
     } finally {
+      joinInProgress = false;
       $("confirm-join-button").disabled = false;
     }
   });
