@@ -109,9 +109,6 @@ export function createRoomService(db, uid) {
     }
     const members = roomData.members || {};
     const alreadyMember = Object.prototype.hasOwnProperty.call(members, uid);
-    if (!alreadyMember && Object.keys(members).length >= 50) {
-      throw new Error("Dieser Raum hat bereits 50 Teilnehmer erreicht.");
-    }
 
     const cleanName = cleanPlayerName(name);
     const defaultRole = viewer ? "viewer" : (roomMeta.extendedMode ? "player" : (roomMeta.ownerUid === uid ? "owner" : "member"));
@@ -238,7 +235,7 @@ export function createRoomService(db, uid) {
       winner,
       teamA: settings?.na || "Team A",
       teamB: settings?.nb || "Team B",
-      members: Object.values(members || {}).map(member => member?.name).filter(Boolean).slice(0, 50)
+      members: Object.values(members || {}).map(member => member?.name).filter(Boolean)
     };
     await runTransaction(archiveItemRef, current => current === null ? item : undefined, { applyLocally: false });
   }
