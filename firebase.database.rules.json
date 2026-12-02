@@ -141,9 +141,7 @@
             ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 19"
           },
           "history": {
-            "$index": {
-              ".validate": "$index.matches(/^(?:0|[1-9]|1[0-9])$/)"
-            }
+            ".validate": "newData.hasChildren()"
           },
           "events": {
             ".validate": "true"
