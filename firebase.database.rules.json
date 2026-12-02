@@ -120,7 +120,7 @@
           }
         },
         "state": {
-          ".write": "auth != null && root.child('rooms').child($roomCode).child('members').child(auth.uid).exists() && root.child('rooms').child($roomCode).child('meta').child('paused').val() !== true && root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() !== 'viewer'",
+          ".write": "auth != null && root.child('rooms').child($roomCode).child('members').child(auth.uid).exists() && root.child('rooms').child($roomCode).child('meta').child('paused').val() !== true && root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() !== 'viewer' && (root.child('rooms').child($roomCode).child('meta').child('extendedMode').val() !== true || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'deputy' || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'referee' || ((root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'scorer' || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'player' || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'member') && (newData.child('events').numChildren() >= 1 && newData.child('events').numChildren() <= 200 && newData.child('history').numChildren() <= 20 && (newData.child('events').child(newData.child('events').numChildren() - 1).child('id').isString() && newData.child('events').child(newData.child('events').numChildren() - 1).child('id').val().length >= 1 && newData.child('events').child(newData.child('events').numChildren() - 1).child('id').val().length <= 128) && newData.child('events').child(newData.child('events').numChildren() - 1).child('type').val() === 'stock' && (newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() === 1 || newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() === 2 || newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() === 3 || newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() === 4) && newData.child('events').child(newData.child('events').numChildren() - 1).child('player').isString() && newData.child('events').child(newData.child('events').numChildren() - 1).child('player').val().length <= 24 && newData.child('events').child(newData.child('events').numChildren() - 1).child('at').isNumber() && newData.child('events').child(newData.child('events').numChildren() - 1).child('pointsAdded').isNumber() && (data.child('events').val() === data.child('events').val()) && (newData.child('events').numChildren() === data.child('events').numChildren() + 1 || (data.child('events').numChildren() === 200 && newData.child('events').numChildren() === 200)) && newData.child('events').child(newData.child('events').numChildren() - 1).child('id').val() !== data.child('events').child(newData.child('events').numChildren() - 1).child('id').val() && newData.child('gameId').val() === data.child('gameId').val() && newData.child('startedAt').val() === data.child('startedAt').val() && newData.child('hIdx').val() === (data.child('hIdx').val() < 19 ? data.child('hIdx').val() + 1 : 19) && newData.child('history').numChildren() === (data.child('hIdx').val() < 19 ? data.child('hIdx').val() + 2 : 20) && newData.child('history').child(newData.child('hIdx').val()).child('ga').val() === newData.child('ga').val() && newData.child('history').child(newData.child('hIdx').val()).child('pa').val() === newData.child('pa').val() && newData.child('history').child(newData.child('hIdx').val()).child('gb').val() === newData.child('gb').val() && newData.child('history').child(newData.child('hIdx').val()).child('pb').val() === newData.child('pb').val() && newData.child('history').child(newData.child('hIdx').val()).child('win').val() === newData.child('win').val() && newData.child('events').child(newData.child('events').numChildren() - 1).child('score').hasChildren(['ga', 'pa', 'gb', 'pb', 'win']) && newData.child('events').child(newData.child('events').numChildren() - 1).child('score').child('ga').val() === newData.child('ga').val() && newData.child('events').child(newData.child('events').numChildren() - 1).child('score').child('pa').val() === newData.child('pa').val() && newData.child('events').child(newData.child('events').numChildren() - 1).child('score').child('gb').val() === newData.child('gb').val() && newData.child('events').child(newData.child('events').numChildren() - 1).child('score').child('pb').val() === newData.child('pb').val() && newData.child('events').child(newData.child('events').numChildren() - 1).child('score').child('win').val() === newData.child('win').val() && newData.child('updatedAt').isNumber() && (newData.child('win').val() === true ? newData.child('endedAt').isNumber() : newData.child('endedAt').val() === data.child('endedAt').val()) && (data.child('win').val() !== true || root.child('rooms').child($roomCode).child('settings').child('endless').val() === true) && ((newData.child('events').child(newData.child('events').numChildren() - 1).child('team').val() === 'A' && newData.child('events').child(newData.child('events').numChildren() - 1).child('pointsAdded').val() === (data.child('pa').val() === 0 ? root.child('rooms').child($roomCode).child('settings').child('p1').val() + (newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() - 1) * root.child('rooms').child($roomCode).child('settings').child('pn').val() : newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() * root.child('rooms').child($roomCode).child('settings').child('pn').val()) && newData.child('ga').val() === (data.child('ga').val() + ((data.child('pa').val() + (data.child('pa').val() === 0 ? root.child('rooms').child($roomCode).child('settings').child('p1').val() + (newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() - 1) * root.child('rooms').child($roomCode).child('settings').child('pn').val() : newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() * root.child('rooms').child($roomCode).child('settings').child('pn').val()) >= root.child('rooms').child($roomCode).child('settings').child('pw').val()) ? 1 : 0)) && newData.child('pa').val() === ((data.child('pa').val() + (data.child('pa').val() === 0 ? root.child('rooms').child($roomCode).child('settings').child('p1').val() + (newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() - 1) * root.child('rooms').child($roomCode).child('settings').child('pn').val() : newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() * root.child('rooms').child($roomCode).child('settings').child('pn').val()) >= root.child('rooms').child($roomCode).child('settings').child('pw').val()) ? 0 : data.child('pa').val() + (data.child('pa').val() === 0 ? root.child('rooms').child($roomCode).child('settings').child('p1').val() + (newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() - 1) * root.child('rooms').child($roomCode).child('settings').child('pn').val() : newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() * root.child('rooms').child($roomCode).child('settings').child('pn').val())) && newData.child('gb').val() === data.child('gb').val() && newData.child('pb').val() === ((data.child('pa').val() + (data.child('pa').val() === 0 ? root.child('rooms').child($roomCode).child('settings').child('p1').val() + (newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() - 1) * root.child('rooms').child($roomCode).child('settings').child('pn').val() : newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() * root.child('rooms').child($roomCode).child('settings').child('pn').val()) >= root.child('rooms').child($roomCode).child('settings').child('pw').val()) && root.child('rooms').child($roomCode).child('settings').child('r0').val() === true ? 0 : data.child('pb').val()) && newData.child('win').val() === (root.child('rooms').child($roomCode).child('settings').child('endless').val() === true ? false : (((data.child('ga').val() + ((data.child('pa').val() + (data.child('pa').val() === 0 ? root.child('rooms').child($roomCode).child('settings').child('p1').val() + (newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() - 1) * root.child('rooms').child($roomCode).child('settings').child('pn').val() : newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() * root.child('rooms').child($roomCode).child('settings').child('pn').val()) >= root.child('rooms').child($roomCode).child('settings').child('pw').val()) ? 1 : 0)) + data.child('gb').val()) === 3 || (data.child('ga').val() + ((data.child('pa').val() + (data.child('pa').val() === 0 ? root.child('rooms').child($roomCode).child('settings').child('p1').val() + (newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() - 1) * root.child('rooms').child($roomCode).child('settings').child('pn').val() : newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() * root.child('rooms').child($roomCode).child('settings').child('pn').val()) >= root.child('rooms').child($roomCode).child('settings').child('pw').val()) ? 1 : 0)) >= 3 || data.child('gb').val() >= 3))) || (newData.child('events').child(newData.child('events').numChildren() - 1).child('team').val() === 'B' && newData.child('events').child(newData.child('events').numChildren() - 1).child('pointsAdded').val() === (data.child('pb').val() === 0 ? root.child('rooms').child($roomCode).child('settings').child('p1').val() + (newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() - 1) * root.child('rooms').child($roomCode).child('settings').child('pn').val() : newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() * root.child('rooms').child($roomCode).child('settings').child('pn').val()) && newData.child('gb').val() === (data.child('gb').val() + ((data.child('pb').val() + (data.child('pb').val() === 0 ? root.child('rooms').child($roomCode).child('settings').child('p1').val() + (newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() - 1) * root.child('rooms').child($roomCode).child('settings').child('pn').val() : newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() * root.child('rooms').child($roomCode).child('settings').child('pn').val()) >= root.child('rooms').child($roomCode).child('settings').child('pw').val()) ? 1 : 0)) && newData.child('pb').val() === ((data.child('pb').val() + (data.child('pb').val() === 0 ? root.child('rooms').child($roomCode).child('settings').child('p1').val() + (newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() - 1) * root.child('rooms').child($roomCode).child('settings').child('pn').val() : newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() * root.child('rooms').child($roomCode).child('settings').child('pn').val()) >= root.child('rooms').child($roomCode).child('settings').child('pw').val()) ? 0 : data.child('pb').val() + (data.child('pb').val() === 0 ? root.child('rooms').child($roomCode).child('settings').child('p1').val() + (newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() - 1) * root.child('rooms').child($roomCode).child('settings').child('pn').val() : newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() * root.child('rooms').child($roomCode).child('settings').child('pn').val())) && newData.child('ga').val() === data.child('ga').val() && newData.child('pa').val() === ((data.child('pb').val() + (data.child('pb').val() === 0 ? root.child('rooms').child($roomCode).child('settings').child('p1').val() + (newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() - 1) * root.child('rooms').child($roomCode).child('settings').child('pn').val() : newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() * root.child('rooms').child($roomCode).child('settings').child('pn').val()) >= root.child('rooms').child($roomCode).child('settings').child('pw').val()) && root.child('rooms').child($roomCode).child('settings').child('r0').val() === true ? 0 : data.child('pa').val()) && newData.child('win').val() === (root.child('rooms').child($roomCode).child('settings').child('endless').val() === true ? false : ((data.child('ga').val() + (data.child('gb').val() + ((data.child('pb').val() + (data.child('pb').val() === 0 ? root.child('rooms').child($roomCode).child('settings').child('p1').val() + (newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() - 1) * root.child('rooms').child($roomCode).child('settings').child('pn').val() : newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() * root.child('rooms').child($roomCode).child('settings').child('pn').val()) >= root.child('rooms').child($roomCode).child('settings').child('pw').val()) ? 1 : 0))) === 3 || data.child('ga').val() >= 3 || (data.child('gb').val() + ((data.child('pb').val() + (data.child('pb').val() === 0 ? root.child('rooms').child($roomCode).child('settings').child('p1').val() + (newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() - 1) * root.child('rooms').child($roomCode).child('settings').child('pn').val() : newData.child('events').child(newData.child('events').numChildren() - 1).child('count').val() * root.child('rooms').child($roomCode).child('settings').child('pn').val()) >= root.child('rooms').child($roomCode).child('settings').child('pw').val()) ? 1 : 0)) >= 3)))))))",
           ".validate": "newData.hasChildren(['ga', 'pa', 'gb', 'pb', 'win', 'history', 'hIdx', 'gameId'])",
           "ga": {
             ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000"
@@ -138,13 +138,34 @@
             ".validate": "newData.isBoolean()"
           },
           "hIdx": {
-            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 20"
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 19"
           },
           "history": {
-            ".validate": "newData.hasChildren()"
+            ".validate": "newData.hasChildren() && newData.numChildren() >= 1 && newData.numChildren() <= 20",
+            "$index": {
+              ".validate": "newData.hasChildren(['ga', 'pa', 'gb', 'pb', 'win']) && newData.numChildren() === 5",
+              "ga": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000"
+              },
+              "pa": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000"
+              },
+              "gb": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000"
+              },
+              "pb": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000"
+              },
+              "win": {
+                ".validate": "newData.isBoolean()"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
           },
           "events": {
-            ".validate": "newData.hasChildren()"
+            ".validate": "newData.numChildren() <= 200"
           },
           "gameId": {
             ".validate": "newData.isString() && newData.val().length <= 128"
@@ -165,7 +186,49 @@
         "archive": {
           "$gameId": {
             ".write": "auth != null && root.child('rooms').child($roomCode).child('members').child(auth.uid).exists() && root.child('rooms').child($roomCode).child('state').child('win').val() === true && root.child('rooms').child($roomCode).child('state').child('gameId').val() === $gameId && root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() !== 'viewer' && (root.child('rooms').child($roomCode).child('meta').child('extendedMode').val() !== true || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'deputy' || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'referee' || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'scorer') && !data.exists()",
-            ".validate": "newData.hasChildren(['gameId', 'seriesId', 'roomCode', 'startedAt', 'finishedAt', 'score', 'winner', 'teamA', 'teamB'])"
+            ".validate": "newData.hasChildren(['gameId', 'seriesId', 'seriesName', 'roomCode', 'startedAt', 'finishedAt', 'score', 'winner', 'teamA', 'teamB']) && newData.numChildren() === 10",
+            "gameId": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 128 && newData.val() === $gameId"
+            },
+            "seriesId": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 128"
+            },
+            "seriesName": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            },
+            "roomCode": {
+              ".validate": "newData.isString() && newData.val().length <= 12"
+            },
+            "startedAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "finishedAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "score": {
+              ".validate": "newData.hasChildren(['ga', 'gb']) && newData.numChildren() === 2",
+              "ga": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000"
+              },
+              "gb": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000"
+              },
+              "$other": {
+                ".validate": false
+              }
+            },
+            "winner": {
+              ".validate": "newData.isString() && (newData.val() === 'A' || newData.val() === 'B' || newData.val() === 'draw')"
+            },
+            "teamA": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+            },
+            "teamB": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+            },
+            "$other": {
+              ".validate": false
+            }
           }
         }
       }
