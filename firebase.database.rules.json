@@ -144,7 +144,9 @@
             ".validate": "newData.hasChildren()"
           },
           "events": {
-            ".validate": "true"
+            "$eventIndex": {
+              ".validate": "$eventIndex.matches(/^[0-9]{1,3}$/) && $eventIndex.toNumber() <= 199"
+            }
           },
           "gameId": {
             ".validate": "newData.isString() && newData.val().length <= 128"
