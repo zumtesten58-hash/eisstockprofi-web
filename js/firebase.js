@@ -1,12 +1,12 @@
-import { getApps, initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import { getApps, initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import {
   browserLocalPersistence,
   getAuth,
   onAuthStateChanged,
   setPersistence,
   signInAnonymously
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
-import { getDatabase } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+import { getDatabase } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
 
 // Der Web-API-Key ist kein Datenbank-Passwort. Der eigentliche Zugriffsschutz
 // muss in Firebase Realtime Database Security Rules eingerichtet werden.
