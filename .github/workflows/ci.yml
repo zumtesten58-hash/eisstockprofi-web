@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - hardening/security-privacy-2026
   pull_request:
     branches:
       - main
