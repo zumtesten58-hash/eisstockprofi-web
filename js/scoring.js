@@ -28,7 +28,6 @@ export function createInitialState(gameId = "local-game") {
     history: [],
     hIdx: -1,
     events: [],
-    eventCount: 0,
     gameId,
     startedAt: Date.now(),
     updatedAt: Date.now()
