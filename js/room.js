@@ -77,21 +77,29 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
   }
 
   async function readRoomSummary(code) {
-    // Nur die für Beitritt und Spielleitungsprüfung benötigten Felder laden.
-    // Spielstand, Ereignisverlauf und Archiv werden separat abonniert.
-    const [metaSnapshot, membersSnapshot, stateSnapshot, createdAtSnapshot] = await Promise.all([
+    // Nur Meta, Mitglieder und den möglichen Legacy-Zeitstempel laden.
+    // Der große Spielverlauf und das Archiv werden beim normalen Beitritt
+    // nicht zusätzlich heruntergeladen.
+    const [metaSnapshot, membersSnapshot, legacyCreatedAtSnapshot] = await Promise.all([
       get(ref(db, `${path(code)}/meta`)),
       get(ref(db, `${path(code)}/members`)),
-      get(stateRef(code)),
       get(ref(db, `${path(code)}/createdAt`))
     ]);
-    if (!metaSnapshot.exists() && !membersSnapshot.exists() && !stateSnapshot.exists() && !createdAtSnapshot.exists()) {
-      return null;
+
+    let legacyRoom = null;
+    if (!metaSnapshot.exists() && !membersSnapshot.exists() && !legacyCreatedAtSnapshot.exists()) {
+      // Nur bei sehr alten Räumen ohne Meta-/Mitgliederdaten auf das alte
+      // Schema zurückfallen. Neuere Räume vermeiden diesen vollständigen Read.
+      const legacySnapshot = await get(roomRef(code));
+      if (!legacySnapshot.exists()) return null;
+      legacyRoom = legacySnapshot.val() || {};
     }
+
+    const meta = metaSnapshot.val() || legacyRoom?.meta || {};
     return {
-      meta: metaSnapshot.val() || {},
-      members: membersSnapshot.val() || {},
-      createdAt: createdAtSnapshot.exists() ? createdAtSnapshot.val() : null
+      meta,
+      members: membersSnapshot.val() || legacyRoom?.members || {},
+      createdAt: meta.createdAt || (legacyCreatedAtSnapshot.exists() ? legacyCreatedAtSnapshot.val() : null) || legacyRoom?.createdAt || null
     };
   }
 
@@ -248,8 +256,8 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     const previousCurrentRole = currentMemberSnapshot.child("role").val() || "owner";
     const previousNewRole = newMemberSnapshot.child("role").val() || "player";
 
-    // Die Regeln prüfen jeden einzelnen Rollenwechsel anhand der aktuellen
-    // Owner-UID. Bei einem fehlgeschlagenen Zwischenschritt wird zurückgerollt.
+    // Erst die Owner-UID wechseln, damit die Datenbankregeln den bisherigen
+    // Owner beim anschließenden Herabstufen nicht als aktuellen Owner behandeln.
     await set(ownerRef, newOwnerUid);
     try {
       await update(memberRef(code, currentOwnerUid), { role: "deputy" });
@@ -257,9 +265,12 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     } catch (error) {
       try {
         const latestNewMember = await get(memberRef(code, newOwnerUid));
-        if (latestNewMember.child("role").val() === "owner") {
-          await update(memberRef(code, newOwnerUid), { role: previousNewRole });
-        }
+        // Hat der Server die letzte Änderung trotz Verbindungsfehler bereits
+        // übernommen, ist die Übergabe abgeschlossen und muss nicht zurück.
+        if (latestNewMember.child("role").val() === "owner") return;
+
+        // Die Regeln erlauben dem bisherigen Owner/Stellvertreter die Rücknahme,
+        // solange der neu eingetragene Owner seine Owner-Rolle noch nicht hat.
         await set(ownerRef, currentOwnerUid);
         const latestCurrentMember = await get(memberRef(code, currentOwnerUid));
         if (latestCurrentMember.child("role").val() !== previousCurrentRole) {
