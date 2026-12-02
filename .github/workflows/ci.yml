@@ -1,0 +1,41 @@
+name: Quality checks
+
+on:
+  push:
+    branches:
+      - main
+      - hardening/security-privacy-2026
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Set up Java for Firebase Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Check JavaScript syntax and configuration
+        run: npm run check
+      - name: Run scoring tests
+        run: npm test
+      - name: Run Firebase Realtime Database rules tests
+        run: npm run test:rules
