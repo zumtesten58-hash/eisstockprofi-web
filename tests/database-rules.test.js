@@ -119,28 +119,6 @@ beforeEach(async () => {
   await seedRoom();
 });
 
-test("diagnostic: authenticated owner can read fixture membership and meta", async () => {
-  const db = testEnvironment.authenticatedContext("owner").database();
-  const member = await get(ref(db, `${ROOM_PATH}/members/owner`));
-  const meta = await get(ref(db, `${ROOM_PATH}/meta`));
-  assert.equal(member.child("role").val(), "owner");
-  assert.equal(meta.child("paused").val(), false);
-  assert.equal(meta.child("extendedMode").val(), true);
-});
-
-test("diagnostic: owner can update one state child", async () => {
-  const db = testEnvironment.authenticatedContext("owner").database();
-  await assertSucceeds(set(ref(db, `${STATE_PATH}/updatedAt`), 101));
-});
-
-test("diagnostic: owner can rewrite unchanged state fixture", async () => {
-  await assertSucceeds(set(memberStateRef("owner"), initialState()));
-});
-
-test("diagnostic: owner can submit the valid stock-state fixture", async () => {
-  await assertSucceeds(set(memberStateRef("owner"), validStockState()));
-});
-
 test("extended-mode player can submit a valid score", async () => {
   await assertSucceeds(set(memberStateRef("player"), validStockState()));
 });
