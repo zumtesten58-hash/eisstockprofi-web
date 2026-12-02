@@ -243,3 +243,16 @@ test("unauthenticated clients cannot read a room", async () => {
   const db = testEnvironment.unauthenticatedContext().database();
   await assertFails(get(ref(db, ROOM_PATH)));
 });
+
+test("interrupted owner handoff can be rolled back before the new owner is promoted", async () => {
+  const ownerDb = testEnvironment.authenticatedContext("owner").database();
+  await assertSucceeds(set(ref(ownerDb, `${ROOM_PATH}/meta/ownerUid`), "player"));
+  await assertSucceeds(update(ref(ownerDb, `${ROOM_PATH}/members/owner`), { role: "deputy" }));
+  await assertSucceeds(set(ref(ownerDb, `${ROOM_PATH}/meta/ownerUid`), "owner"));
+  await assertSucceeds(update(ref(ownerDb, `${ROOM_PATH}/members/owner`), { role: "owner" }));
+});
+
+test("an ordinary deputy cannot take ownership from an active owner", async () => {
+  const deputyDb = testEnvironment.authenticatedContext("deputy").database();
+  await assertFails(set(ref(deputyDb, `${ROOM_PATH}/meta/ownerUid`), "deputy"));
+});
