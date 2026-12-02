@@ -141,28 +141,7 @@
             ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 19"
           },
           "history": {
-            ".validate": "newData.hasChildren()",
-            "$index": {
-              ".validate": "$index.matches(/^(?:0|[1-9]|1[0-9])$/) && newData.hasChildren(['ga', 'pa', 'gb', 'pb', 'win'])",
-              "ga": {
-                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000"
-              },
-              "pa": {
-                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000"
-              },
-              "gb": {
-                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000"
-              },
-              "pb": {
-                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000"
-              },
-              "win": {
-                ".validate": "newData.isBoolean()"
-              },
-              "$other": {
-                ".validate": "$other === 'ga' || $other === 'pa' || $other === 'gb' || $other === 'pb' || $other === 'win'"
-              }
-            }
+            ".validate": "true"
           },
           "events": {
             ".validate": "true"
