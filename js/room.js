@@ -254,7 +254,6 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     }
 
     const previousCurrentRole = currentMemberSnapshot.child("role").val() || "owner";
-    const previousNewRole = newMemberSnapshot.child("role").val() || "player";
 
     // Erst die Owner-UID wechseln, damit die Datenbankregeln den bisherigen
     // Owner beim anschließenden Herabstufen nicht als aktuellen Owner behandeln.
