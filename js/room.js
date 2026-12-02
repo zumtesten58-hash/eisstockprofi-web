@@ -8,7 +8,7 @@ import {
   serverTimestamp,
   set,
   update
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
 import { createInitialState, normalizeState } from "./scoring.js";
 
 const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -76,15 +76,32 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     throw new Error("Es konnte kein freier Raumcode erzeugt werden. Bitte erneut versuchen.");
   }
 
+  async function readRoomSummary(code) {
+    // Nur die für Beitritt und Spielleitungsprüfung benötigten Felder laden.
+    // Spielstand, Ereignisverlauf und Archiv werden separat abonniert.
+    const [metaSnapshot, membersSnapshot, stateSnapshot, createdAtSnapshot] = await Promise.all([
+      get(ref(db, `${path(code)}/meta`)),
+      get(ref(db, `${path(code)}/members`)),
+      get(stateRef(code)),
+      get(ref(db, `${path(code)}/createdAt`))
+    ]);
+    if (!metaSnapshot.exists() && !membersSnapshot.exists() && !stateSnapshot.exists() && !createdAtSnapshot.exists()) {
+      return null;
+    }
+    return {
+      meta: metaSnapshot.val() || {},
+      members: membersSnapshot.val() || {},
+      createdAt: createdAtSnapshot.exists() ? createdAtSnapshot.val() : null
+    };
+  }
+
   async function roomExists(code) {
-    const snapshot = await get(roomRef(code));
-    return snapshot.exists() ? snapshot.val() : null;
+    return readRoomSummary(code);
   }
 
   async function joinRoom(code, name, { viewer = false } = {}) {
-    const snapshot = await get(roomRef(code));
-    if (!snapshot.exists()) throw new Error(`Der Raum ${code} wurde nicht gefunden.`);
-    let roomData = snapshot.val();
+    let roomData = await readRoomSummary(code);
+    if (!roomData) throw new Error(`Der Raum ${code} wurde nicht gefunden.`);
     let roomMeta = roomData.meta || {};
     // Alträume aus der V3-Version hatten noch keine Firebase-UID und keine Meta-Daten.
     // Der erste Benutzer der neuen Version übernimmt einmalig die technische Spielleitung.
@@ -126,7 +143,6 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     }
 
     const members = roomData.members || {};
-    const alreadyMember = Object.prototype.hasOwnProperty.call(members, uid);
 
     const cleanName = cleanPlayerName(name);
     if (!cleanName) throw new Error("Ein Anzeigename ist erforderlich. Bitte gib einen Namen oder Spitznamen ein.");
@@ -149,18 +165,30 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
   function subscribe(code, handlers) {
     const removers = [];
     let roomWasSeen = false;
-    removers.push(onValue(roomRef(code), snapshot => {
-      if (snapshot.exists()) roomWasSeen = true;
-      else if (roomWasSeen) handlers.onRoomMissing?.();
-    }, error => handlers.onError?.(error)));
+    let missingReported = false;
+    const reportMissing = () => {
+      if (!roomWasSeen || missingReported) return;
+      missingReported = true;
+      handlers.onRoomMissing?.();
+    };
     const listen = (child, callback) => {
       removers.push(onValue(ref(db, `${path(code)}/${child}`), snapshot => callback(snapshot.val(), snapshot), error => {
         handlers.onError?.(error);
       }));
     };
-    listen("meta", value => handlers.onMeta?.(value || {}));
+    listen("meta", (value, snapshot) => {
+      if (snapshot.exists()) roomWasSeen = true;
+      else reportMissing();
+      handlers.onMeta?.(value || {});
+    });
     listen("settings", value => handlers.onSettings?.(value || {}));
-    listen("state", value => handlers.onState?.(value ? normalizeState(value) : null));
+    // Der State existiert bei jedem gültigen Raum. Sein Wegfall signalisiert
+    // die Raumlöschung, ohne den kompletten Raum zusätzlich herunterzuladen.
+    listen("state", (value, snapshot) => {
+      if (snapshot.exists()) roomWasSeen = true;
+      else reportMissing();
+      handlers.onState?.(value ? normalizeState(value) : null);
+    });
     listen("members", value => handlers.onMembers?.(value || {}));
     listen("presence", value => handlers.onPresence?.(value || {}));
     listen("archive", value => handlers.onArchive?.(value || {}));
@@ -203,11 +231,45 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
   }
 
   async function transferOwnership(code, currentOwnerUid, newOwnerUid) {
-    // Die neue Owner-UID wird zuerst gespeichert. Danach werden die Rollen
-    // nacheinander aktualisiert, damit die Regeln den Übergang eindeutig prüfen.
-    await set(ref(db, `${path(code)}/meta/ownerUid`), newOwnerUid);
-    await update(memberRef(code, currentOwnerUid), { role: "deputy" });
-    await update(memberRef(code, newOwnerUid), { role: "owner" });
+    if (!currentOwnerUid || !newOwnerUid || currentOwnerUid === newOwnerUid) {
+      throw new Error("Die neue Spielleitung ist ungültig.");
+    }
+
+    const ownerRef = ref(db, `${path(code)}/meta/ownerUid`);
+    const [ownerSnapshot, currentMemberSnapshot, newMemberSnapshot] = await Promise.all([
+      get(ownerRef),
+      get(memberRef(code, currentOwnerUid)),
+      get(memberRef(code, newOwnerUid))
+    ]);
+    if (ownerSnapshot.val() !== currentOwnerUid || !currentMemberSnapshot.exists() || !newMemberSnapshot.exists()) {
+      throw new Error("Die Spielleitung oder der ausgewählte Teilnehmer hat sich zwischenzeitlich geändert.");
+    }
+
+    const previousCurrentRole = currentMemberSnapshot.child("role").val() || "owner";
+    const previousNewRole = newMemberSnapshot.child("role").val() || "player";
+
+    // Die Regeln prüfen jeden einzelnen Rollenwechsel anhand der aktuellen
+    // Owner-UID. Bei einem fehlgeschlagenen Zwischenschritt wird zurückgerollt.
+    await set(ownerRef, newOwnerUid);
+    try {
+      await update(memberRef(code, currentOwnerUid), { role: "deputy" });
+      await update(memberRef(code, newOwnerUid), { role: "owner" });
+    } catch (error) {
+      try {
+        const latestNewMember = await get(memberRef(code, newOwnerUid));
+        if (latestNewMember.child("role").val() === "owner") {
+          await update(memberRef(code, newOwnerUid), { role: previousNewRole });
+        }
+        await set(ownerRef, currentOwnerUid);
+        const latestCurrentMember = await get(memberRef(code, currentOwnerUid));
+        if (latestCurrentMember.child("role").val() !== previousCurrentRole) {
+          await update(memberRef(code, currentOwnerUid), { role: previousCurrentRole });
+        }
+      } catch (rollbackError) {
+        console.error("Rücknahme einer unvollständigen Spielleitungsübertragung fehlgeschlagen:", rollbackError);
+      }
+      throw error;
+    }
   }
 
   async function setMeta(code, key, value) {
@@ -253,17 +315,22 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
       score: { ga: finalState.ga, gb: finalState.gb },
       winner,
       teamA: settings?.na || "Team A",
-      teamB: settings?.nb || "Team B",
-      members: Object.values(members || {}).map(member => member?.name).filter(Boolean)
+      teamB: settings?.nb || "Team B"
+      // Teilnehmernamen werden nicht zusätzlich im Archiv dupliziert.
     };
     await runTransaction(archiveItemRef, current => current === null ? item : undefined, { applyLocally: false });
   }
 
   async function deleteRoom(code) {
-    const snapshot = await get(roomRef(code));
-    if (!snapshot.exists()) return;
-    const roomData = snapshot.val() || {};
-    const creatorUid = roomData.meta?.creatorUid || roomData.meta?.ownerUid;
+    // Für die Löschberechtigung reicht der Metadaten-Knoten; das Archiv muss
+    // dafür nicht vollständig vom Server übertragen werden.
+    const [metaSnapshot, stateSnapshot] = await Promise.all([
+      get(ref(db, `${path(code)}/meta`)),
+      get(stateRef(code))
+    ]);
+    if (!metaSnapshot.exists() && !stateSnapshot.exists()) return;
+    const roomMeta = metaSnapshot.val() || {};
+    const creatorUid = roomMeta.creatorUid || roomMeta.ownerUid;
 
     // Creator deletion stays a direct Realtime Database operation.
     if (creatorUid === uid) {
@@ -275,7 +342,7 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     // The browser's participant count is only a UI hint and is never trusted.
     if (!firebaseApp) throw new Error("Die Firebase-App ist nicht verfügbar.");
     const { getFunctions, httpsCallable } = await import(
-      "https://www.gstatic.com/firebasejs/10.7.1/firebase-functions.js"
+      "https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js"
     );
     const functions = getFunctions(firebaseApp, "europe-west1");
     const deleteRoomCallable = httpsCallable(functions, "deleteRoomIfAllowed");
