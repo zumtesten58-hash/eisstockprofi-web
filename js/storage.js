@@ -47,18 +47,26 @@ function removeLegacyValue(key) {
 
 function migrateLegacy() {
   const currentSettings = readJson(KEYS.settings, null);
-  if (!currentSettings) {
+  if (currentSettings) {
+    removeLegacyValue("es_v3_cfg");
+  } else {
     const oldSettings = readJson("es_v3_cfg", null);
     if (oldSettings && typeof oldSettings === "object") {
-      writeJson(KEYS.settings, { version: 2, value: { ...DEFAULT_SETTINGS, ...oldSettings } });
+      if (writeJson(KEYS.settings, { version: 2, value: { ...DEFAULT_SETTINGS, ...oldSettings } })) {
+        removeLegacyValue("es_v3_cfg");
+      }
+    } else {
+      removeLegacyValue("es_v3_cfg");
     }
   }
-  removeLegacyValue("es_v3_cfg");
 
   const currentProfile = readJson(KEYS.profile, null);
   if (!currentProfile) {
-    const oldName = readLegacyValue("es_name");
-    writeJson(KEYS.profile, { version: 2, value: { name: oldName } });
+    // Alte Anzeigenamen werden aus Datenschutzgründen nicht übernommen.
+    // Die App fragt bei der nächsten Online-Teilnahme erneut nach einem Namen.
+    if (writeJson(KEYS.profile, { version: 5, value: { name: "" } })) {
+      removeLegacyValue("es_name");
+    }
   }
 
   const currentSession = readJson(KEYS.session, null);
