@@ -45,7 +45,15 @@ export function normalizeState(raw) {
     win: source.win === true,
     history: Array.isArray(source.history) ? source.history.map(normalizeSnapshot).filter(Boolean).slice(-HISTORY_LIMIT) : [],
     hIdx: Number.isInteger(source.hIdx) ? source.hIdx : -1,
-    events: Array.isArray(source.events) ? source.events.slice(-EVENT_LIMIT) : [],
+    // Ältere Ereignisse enthielten zusätzlich Firebase-UIDs. Diese werden
+    // beim Laden entfernt und bei der nächsten Synchronisierung nicht erneut gespeichert.
+    events: Array.isArray(source.events)
+      ? source.events.slice(-EVENT_LIMIT).map(event => {
+          if (!event || typeof event !== "object") return event;
+          const { uid: _legacyUid, ...privacySafeEvent } = event;
+          return privacySafeEvent;
+        })
+      : [],
     gameId: typeof source.gameId === "string" && source.gameId ? source.gameId : "legacy-game",
     startedAt: Number.isFinite(source.startedAt) ? source.startedAt : Date.now(),
     updatedAt: Number.isFinite(source.updatedAt) ? source.updatedAt : Date.now(),
@@ -169,7 +177,6 @@ export function applyStock(rawState, team, count, settings, actor, eventId, time
     count,
     pointsAdded: addedPoints,
     player: actor?.name || "Unbekannt",
-    uid: actor?.uid || "",
     at: timestamp,
     score: snapshotOf(next)
   });
@@ -195,7 +202,6 @@ export function moveHistory(rawState, direction, actor, eventId, timestamp = Dat
     id: eventId,
     type: direction < 0 ? "undo" : "redo",
     player: actor?.name || "Unbekannt",
-    uid: actor?.uid || "",
     at: timestamp,
     before,
     score: snapshotOf(state)
@@ -223,7 +229,6 @@ export function resetState(rawState, actor, eventId, newGameId, timestamp = Date
     id: eventId,
     type: "new-game",
     player: actor?.name || "Unbekannt",
-    uid: actor?.uid || "",
     at: timestamp,
     previousGameId: previous.gameId,
     score: snapshotOf(withHistory)
