@@ -28,6 +28,7 @@ export function createInitialState(gameId = "local-game") {
     history: [],
     hIdx: -1,
     events: [],
+    eventCount: 0,
     gameId,
     startedAt: Date.now(),
     updatedAt: Date.now()
@@ -37,6 +38,13 @@ export function createInitialState(gameId = "local-game") {
 
 export function normalizeState(raw) {
   const source = raw && typeof raw === "object" ? raw : {};
+  const events = Array.isArray(source.events)
+    ? source.events.slice(-EVENT_LIMIT).map(event => {
+        if (!event || typeof event !== "object") return event;
+        const { uid: _legacyUid, ...privacySafeEvent } = event;
+        return privacySafeEvent;
+      })
+    : [];
   const state = {
     ga: finiteNonNegative(source.ga),
     pa: finiteNonNegative(source.pa),
@@ -45,15 +53,10 @@ export function normalizeState(raw) {
     win: source.win === true,
     history: Array.isArray(source.history) ? source.history.map(normalizeSnapshot).filter(Boolean).slice(-HISTORY_LIMIT) : [],
     hIdx: Number.isInteger(source.hIdx) ? source.hIdx : -1,
-    // Ältere Ereignisse enthielten zusätzlich Firebase-UIDs. Diese werden
-    // beim Laden entfernt und bei der nächsten Synchronisierung nicht erneut gespeichert.
-    events: Array.isArray(source.events)
-      ? source.events.slice(-EVENT_LIMIT).map(event => {
-          if (!event || typeof event !== "object") return event;
-          const { uid: _legacyUid, ...privacySafeEvent } = event;
-          return privacySafeEvent;
-        })
-      : [],
+    events,
+    // Die Zahl ist identisch mit der Länge des begrenzten Ereignispuffers.
+    // Sie macht den letzten Ereignisindex auch in den Datenbankregeln prüfbar.
+    eventCount: events.length,
     gameId: typeof source.gameId === "string" && source.gameId ? source.gameId : "legacy-game",
     startedAt: Number.isFinite(source.startedAt) ? source.startedAt : Date.now(),
     updatedAt: Number.isFinite(source.updatedAt) ? source.updatedAt : Date.now(),
@@ -111,6 +114,7 @@ function addEvent(state, event) {
   const events = Array.isArray(state.events) ? [...state.events] : [];
   events.push(event);
   state.events = events.slice(-EVENT_LIMIT);
+  state.eventCount = state.events.length;
   return state;
 }
 
@@ -219,6 +223,7 @@ export function resetState(rawState, actor, eventId, newGameId, timestamp = Date
     history: [],
     hIdx: -1,
     events: previous.events,
+    eventCount: previous.eventCount,
     gameId: newGameId,
     startedAt: timestamp,
     updatedAt: timestamp,
