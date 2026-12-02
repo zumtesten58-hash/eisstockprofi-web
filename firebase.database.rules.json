@@ -183,7 +183,7 @@
             ".validate": "newData.isNumber()"
           },
           "$other": {
-            ".validate": false
+            ".validate": "$other === 'eventCount'"
           },
           "eventCount": {
             ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 200"
