@@ -126,3 +126,31 @@ test("Firebase-UIDs werden weder in neuen noch in migrierten Ereignissen gespeic
   assert.equal(Object.hasOwn(migrated.events[0], "uid"), false);
   assert.equal(migrated.events[0].player, "Gast");
 });
+
+
+test("event counter is stored in the active history snapshot", () => {
+  const initial = createInitialState();
+  assert.equal(Object.hasOwn(initial, "eventCount"), false);
+  assert.equal(initial.history[initial.hIdx].eventCount, 0);
+
+  const legacyHistory = [{ ga: 0, pa: 0, gb: 0, pb: 0, win: false }];
+  const legacyEvents = Array.from({ length: 7 }, (_, index) => ({
+    id: `legacy-${index}`,
+    type: "stock",
+    player: "Gast",
+    at: index + 1
+  }));
+  const migrated = normalizeState({
+    ...initial,
+    history: legacyHistory,
+    events: legacyEvents,
+    eventCount: 7
+  });
+
+  assert.equal(Object.hasOwn(migrated, "eventCount"), false);
+  assert.equal(migrated.history[migrated.hIdx].eventCount, 7);
+
+  const next = applyStock(migrated, "A", 1, settings(), actor, id(), 9000);
+  assert.equal(next.history[next.hIdx].eventCount, 8);
+  assert.equal(Object.hasOwn(next, "eventCount"), false);
+});
