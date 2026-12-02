@@ -33,7 +33,12 @@ export function createInitialState(gameId = "local-game") {
     startedAt: Date.now(),
     updatedAt: Date.now()
   };
-  return appendHistory(state);
+  const initialized = appendHistory(state);
+  initialized.history[initialized.hIdx] = {
+    ...initialized.history[initialized.hIdx],
+    eventCount: 0
+  };
+  return initialized;
 }
 
 export function normalizeState(raw) {
@@ -54,9 +59,6 @@ export function normalizeState(raw) {
     history: Array.isArray(source.history) ? source.history.map(normalizeSnapshot).filter(Boolean).slice(-HISTORY_LIMIT) : [],
     hIdx: Number.isInteger(source.hIdx) ? source.hIdx : -1,
     events,
-    // Die Zahl ist identisch mit der Länge des begrenzten Ereignispuffers.
-    // Sie macht den letzten Ereignisindex auch in den Datenbankregeln prüfbar.
-    eventCount: events.length,
     gameId: typeof source.gameId === "string" && source.gameId ? source.gameId : "legacy-game",
     startedAt: Number.isFinite(source.startedAt) ? source.startedAt : Date.now(),
     updatedAt: Number.isFinite(source.updatedAt) ? source.updatedAt : Date.now(),
@@ -69,6 +71,20 @@ export function normalizeState(raw) {
   } else {
     state.hIdx = Math.min(Math.max(state.hIdx, 0), state.history.length - 1);
   }
+
+  // Übergangskompatibilität: ältere App-Versionen speicherten eventCount
+  // vorübergehend am State-Root. Künftig liegt er beim aktiven History-Snapshot.
+  const activeSnapshot = state.history[state.hIdx];
+  const storedCount = Number.isInteger(activeSnapshot.eventCount)
+    ? activeSnapshot.eventCount
+    : Number.isInteger(source.eventCount)
+      ? source.eventCount
+      : events.length;
+  state.history[state.hIdx] = {
+    ...activeSnapshot,
+    eventCount: Math.min(EVENT_LIMIT, Math.max(0, storedCount))
+  };
+
   return state;
 }
 
@@ -79,13 +95,17 @@ function finiteNonNegative(value) {
 
 function normalizeSnapshot(item) {
   if (!item || typeof item !== "object") return null;
-  return {
+  const snapshot = {
     ga: finiteNonNegative(item.ga),
     pa: finiteNonNegative(item.pa),
     gb: finiteNonNegative(item.gb),
     pb: finiteNonNegative(item.pb),
     win: item.win === true
   };
+  if (Number.isInteger(item.eventCount) && item.eventCount >= 0 && item.eventCount <= EVENT_LIMIT) {
+    snapshot.eventCount = item.eventCount;
+  }
+  return snapshot;
 }
 
 function snapshotOf(state) {
@@ -114,7 +134,15 @@ function addEvent(state, event) {
   const events = Array.isArray(state.events) ? [...state.events] : [];
   events.push(event);
   state.events = events.slice(-EVENT_LIMIT);
-  state.eventCount = state.events.length;
+  const activeIndex = Number.isInteger(state.hIdx) ? state.hIdx : -1;
+  if (activeIndex >= 0 && state.history?.[activeIndex]) {
+    const history = [...state.history];
+    history[activeIndex] = {
+      ...history[activeIndex],
+      eventCount: state.events.length
+    };
+    state.history = history;
+  }
   return state;
 }
 
@@ -223,7 +251,6 @@ export function resetState(rawState, actor, eventId, newGameId, timestamp = Date
     history: [],
     hIdx: -1,
     events: previous.events,
-    eventCount: previous.eventCount,
     gameId: newGameId,
     startedAt: timestamp,
     updatedAt: timestamp,
