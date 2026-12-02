@@ -18,6 +18,7 @@ function initialState() {
     history: [zero],
     hIdx: 0,
     events: [],
+    eventCount: 0,
     gameId: "game-1",
     startedAt: 100,
     updatedAt: 100
@@ -70,6 +71,7 @@ function validStockState() {
   return {
     ...initialState(),
     pa: 6,
+    eventCount: 1,
     history: [before, after],
     hIdx: 1,
     events: [{
@@ -131,6 +133,7 @@ test("extended-mode player cannot submit an undo event", async () => {
     before: { ga: 0, pa: 6, gb: 0, pb: 0, win: false },
     score: { ga: 0, pa: 0, gb: 0, pb: 0, win: false }
   }];
+  state.eventCount = 1;
   state.updatedAt = 200;
   await assertFails(set(memberStateRef("player"), state));
 });
@@ -154,6 +157,7 @@ test("paused room rejects state changes, including from the owner", async () => 
 test("referee retains permission to start a new game", async () => {
   const next = {
     ...initialState(),
+    eventCount: 1,
     gameId: "game-2",
     startedAt: 200,
     updatedAt: 200,
@@ -181,6 +185,7 @@ test("standard mode keeps the existing member correction permission", async () =
     before: { ga: 0, pa: 6, gb: 0, pb: 0, win: false },
     score: { ga: 0, pa: 0, gb: 0, pb: 0, win: false }
   }];
+  state.eventCount = 1;
   state.updatedAt = 200;
   await assertSucceeds(set(memberStateRef("member"), state));
 });
