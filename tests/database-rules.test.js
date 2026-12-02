@@ -119,6 +119,14 @@ beforeEach(async () => {
   await seedRoom();
 });
 
+test("diagnostic: owner can rewrite unchanged state fixture", async () => {
+  await assertSucceeds(set(memberStateRef("owner"), initialState()));
+});
+
+test("diagnostic: owner can submit the valid stock-state fixture", async () => {
+  await assertSucceeds(set(memberStateRef("owner"), validStockState()));
+});
+
 test("extended-mode player can submit a valid score", async () => {
   await assertSucceeds(set(memberStateRef("player"), validStockState()));
 });
