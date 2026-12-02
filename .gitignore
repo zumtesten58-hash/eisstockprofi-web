@@ -1,0 +1,28 @@
+# Dependencies and generated output
+node_modules/
+functions/node_modules/
+coverage/
+dist/
+
+# Firebase local tooling
+.firebase/
+firebase-debug.log
+firebase-debug.*.log
+ui-debug.log
+database-debug.log
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+*.service-account.json
+serviceAccount*.json
+firebase-adminsdk-*.json
+*.pem
+*.key
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

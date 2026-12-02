@@ -1,0 +1,263 @@
+import test, { after, before, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
+import { get, ref, set, update } from "firebase/database";
+
+const PROJECT_ID = "demo-eisstock-live";
+const ROOM_CODE = "ABCDEF1234";
+const ROOM_PATH = `rooms/${ROOM_CODE}`;
+const STATE_PATH = `${ROOM_PATH}/state`;
+
+let testEnvironment;
+
+function initialState() {
+  const zero = { ga: 0, pa: 0, gb: 0, pb: 0, win: false };
+  return {
+    ...zero,
+    history: [zero],
+    hIdx: 0,
+    events: [],
+    eventCount: 0,
+    gameId: "game-1",
+    startedAt: 100,
+    updatedAt: 100
+  };
+}
+
+function roomFixture({ extendedMode = true, paused = false } = {}) {
+  return {
+    meta: {
+      ownerUid: "owner",
+      creatorUid: "owner",
+      extendedMode,
+      paused,
+      seriesId: "series-1",
+      seriesName: "Test",
+      schemaVersion: 2,
+      createdAt: 100
+    },
+    settings: {
+      na: "Team A",
+      nb: "Team B",
+      ca: "#00BFFF",
+      cb: "#FF4500",
+      p1: 6,
+      pn: 3,
+      pw: 12,
+      pe: 0.5,
+      pe3: 1.5,
+      r0: true,
+      endless: false
+    },
+    state: initialState(),
+    members: {
+      owner: { name: "Owner", role: "owner", team: "", joinedAt: 1 },
+      deputy: { name: "Deputy", role: "deputy", team: "", joinedAt: 1 },
+      referee: { name: "Referee", role: "referee", team: "", joinedAt: 1 },
+      scorer: { name: "Scorer", role: "scorer", team: "", joinedAt: 1 },
+      player: { name: "Player", role: "player", team: "", joinedAt: 1 },
+      member: { name: "Member", role: "member", team: "", joinedAt: 1 },
+      viewer: { name: "Viewer", role: "viewer", team: "", joinedAt: 1 }
+    },
+    presence: {},
+    archive: {}
+  };
+}
+
+function validStockState() {
+  const before = { ga: 0, pa: 0, gb: 0, pb: 0, win: false };
+  const after = { ga: 0, pa: 6, gb: 0, pb: 0, win: false };
+  return {
+    ...initialState(),
+    pa: 6,
+    eventCount: 1,
+    history: [before, after],
+    hIdx: 1,
+    events: [{
+      id: "event-2",
+      type: "stock",
+      team: "A",
+      count: 1,
+      pointsAdded: 6,
+      player: "Player",
+      at: 200,
+      score: after
+    }],
+    updatedAt: 200
+  };
+}
+
+async function seedRoom(options) {
+  await testEnvironment.withSecurityRulesDisabled(async context => {
+    await set(ref(context.database(), ROOM_PATH), roomFixture(options));
+  });
+}
+
+function memberStateRef(uid) {
+  return ref(testEnvironment.authenticatedContext(uid).database(), STATE_PATH);
+}
+
+before(async () => {
+  const rules = await readFile(new URL("../firebase.database.rules.json", import.meta.url), "utf8");
+  testEnvironment = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    database: {
+      host: "127.0.0.1",
+      port: 9000,
+      rules
+    }
+  });
+});
+
+after(async () => {
+  await testEnvironment?.cleanup();
+});
+
+beforeEach(async () => {
+  await testEnvironment.clearDatabase();
+  await seedRoom();
+});
+
+test("extended-mode player can submit a valid score", async () => {
+  await assertSucceeds(set(memberStateRef("player"), validStockState()));
+});
+
+test("extended-mode player cannot submit an undo event", async () => {
+  const state = initialState();
+  state.events = [{
+    id: "event-undo",
+    type: "undo",
+    player: "Player",
+    at: 200,
+    before: { ga: 0, pa: 6, gb: 0, pb: 0, win: false },
+    score: { ga: 0, pa: 0, gb: 0, pb: 0, win: false }
+  }];
+  state.eventCount = 1;
+  state.updatedAt = 200;
+  await assertFails(set(memberStateRef("player"), state));
+});
+
+test("extended-mode player cannot falsify the score while claiming a stock event", async () => {
+  const state = validStockState();
+  state.pa = 999;
+  await assertFails(set(memberStateRef("player"), state));
+});
+
+test("viewer cannot modify the shared game state", async () => {
+  await assertFails(set(memberStateRef("viewer"), validStockState()));
+});
+
+test("paused room rejects state changes, including from the owner", async () => {
+  await testEnvironment.clearDatabase();
+  await seedRoom({ extendedMode: true, paused: true });
+  await assertFails(set(memberStateRef("owner"), validStockState()));
+});
+
+test("referee retains permission to start a new game", async () => {
+  const next = {
+    ...initialState(),
+    eventCount: 1,
+    gameId: "game-2",
+    startedAt: 200,
+    updatedAt: 200,
+    events: [{
+      id: "event-reset",
+      type: "new-game",
+      player: "Referee",
+      at: 200,
+      previousGameId: "game-1",
+      score: { ga: 0, pa: 0, gb: 0, pb: 0, win: false }
+    }]
+  };
+  await assertSucceeds(set(memberStateRef("referee"), next));
+});
+
+test("standard mode keeps the existing member correction permission", async () => {
+  await testEnvironment.clearDatabase();
+  await seedRoom({ extendedMode: false });
+  const state = initialState();
+  state.events = [{
+    id: "event-undo",
+    type: "undo",
+    player: "Member",
+    at: 200,
+    before: { ga: 0, pa: 6, gb: 0, pb: 0, win: false },
+    score: { ga: 0, pa: 0, gb: 0, pb: 0, win: false }
+  }];
+  state.eventCount = 1;
+  state.updatedAt = 200;
+  await assertSucceeds(set(memberStateRef("member"), state));
+});
+
+test("scorer may archive a completed game without duplicating participant names", async () => {
+  await testEnvironment.withSecurityRulesDisabled(async context => {
+    await update(ref(context.database(), STATE_PATH), { win: true, ga: 3 });
+  });
+  const item = {
+    gameId: "game-1",
+    seriesId: "series-1",
+    seriesName: "Test",
+    roomCode: ROOM_CODE,
+    startedAt: 100,
+    finishedAt: 200,
+    score: { ga: 3, gb: 0 },
+    winner: "A",
+    teamA: "Team A",
+    teamB: "Team B"
+  };
+  const archiveRef = ref(testEnvironment.authenticatedContext("scorer").database(), `${ROOM_PATH}/archive/game-1`);
+  await assertSucceeds(set(archiveRef, item));
+  await testEnvironment.withSecurityRulesDisabled(async context => {
+    const saved = await get(ref(context.database(), `${ROOM_PATH}/archive/game-1`));
+    assert.equal(Object.hasOwn(saved.val(), "members"), false);
+  });
+});
+
+test("new archive records reject duplicated participant-name arrays", async () => {
+  await testEnvironment.withSecurityRulesDisabled(async context => {
+    await update(ref(context.database(), STATE_PATH), { win: true, ga: 3 });
+  });
+  const item = {
+    gameId: "game-1",
+    seriesId: "series-1",
+    seriesName: "Test",
+    roomCode: ROOM_CODE,
+    startedAt: 100,
+    finishedAt: 200,
+    score: { ga: 3, gb: 0 },
+    winner: "A",
+    teamA: "Team A",
+    teamB: "Team B",
+    members: ["Player", "Scorer"]
+  };
+  const archiveRef = ref(testEnvironment.authenticatedContext("scorer").database(), `${ROOM_PATH}/archive/game-1`);
+  await assertFails(set(archiveRef, item));
+});
+
+test("state history is capped at twenty snapshots", async () => {
+  const state = {
+    ...initialState(),
+    history: Array.from({ length: 21 }, () => ({ ga: 0, pa: 0, gb: 0, pb: 0, win: false })),
+    hIdx: 20
+  };
+  await assertFails(set(memberStateRef("owner"), state));
+});
+
+test("unauthenticated clients cannot read a room", async () => {
+  const db = testEnvironment.unauthenticatedContext().database();
+  await assertFails(get(ref(db, ROOM_PATH)));
+});
+
+test("interrupted owner handoff can be rolled back before the new owner is promoted", async () => {
+  const ownerDb = testEnvironment.authenticatedContext("owner").database();
+  await assertSucceeds(set(ref(ownerDb, `${ROOM_PATH}/meta/ownerUid`), "player"));
+  await assertSucceeds(update(ref(ownerDb, `${ROOM_PATH}/members/owner`), { role: "deputy" }));
+  await assertSucceeds(set(ref(ownerDb, `${ROOM_PATH}/meta/ownerUid`), "owner"));
+  await assertSucceeds(update(ref(ownerDb, `${ROOM_PATH}/members/owner`), { role: "owner" }));
+});
+
+test("an ordinary deputy cannot take ownership from an active owner", async () => {
+  const deputyDb = testEnvironment.authenticatedContext("deputy").database();
+  await assertFails(set(ref(deputyDb, `${ROOM_PATH}/meta/ownerUid`), "deputy"));
+});

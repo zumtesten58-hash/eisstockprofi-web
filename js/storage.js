@@ -29,25 +29,54 @@ function writeJson(key, value) {
   }
 }
 
+function readLegacyValue(key) {
+  try {
+    return localStorage.getItem(key) || "";
+  } catch {
+    return "";
+  }
+}
+
+function removeLegacyValue(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Private-Browsing-/Speicherrestriktionen dürfen den App-Start nicht blockieren.
+  }
+}
+
 function migrateLegacy() {
   const currentSettings = readJson(KEYS.settings, null);
-  if (!currentSettings) {
+  if (currentSettings) {
+    removeLegacyValue("es_v3_cfg");
+  } else {
     const oldSettings = readJson("es_v3_cfg", null);
     if (oldSettings && typeof oldSettings === "object") {
-      writeJson(KEYS.settings, { version: 2, value: { ...DEFAULT_SETTINGS, ...oldSettings } });
+      if (writeJson(KEYS.settings, { version: 2, value: { ...DEFAULT_SETTINGS, ...oldSettings } })) {
+        removeLegacyValue("es_v3_cfg");
+      }
+    } else {
+      removeLegacyValue("es_v3_cfg");
     }
   }
 
   const currentProfile = readJson(KEYS.profile, null);
   if (!currentProfile) {
-    const oldName = localStorage.getItem("es_name") || "";
-    writeJson(KEYS.profile, { version: 2, value: { name: oldName } });
+    // Alte Anzeigenamen werden aus Datenschutzgründen nicht übernommen.
+    // Die App fragt bei der nächsten Online-Teilnahme erneut nach einem Namen.
+    if (writeJson(KEYS.profile, { version: 5, value: { name: "" } })) {
+      removeLegacyValue("es_name");
+    }
   }
 
   const currentSession = readJson(KEYS.session, null);
   if (!currentSession) {
-    const oldRoom = localStorage.getItem("es_room") || "";
-    writeJson(KEYS.session, { version: 2, value: { roomCode: oldRoom } });
+    const oldRoom = readLegacyValue("es_room");
+    if (writeJson(KEYS.session, { version: 2, value: { roomCode: oldRoom } })) {
+      removeLegacyValue("es_room");
+    }
+  } else {
+    removeLegacyValue("es_room");
   }
 }
 
@@ -88,9 +117,14 @@ export function loadProfile() {
   // Sie werden einmalig entfernt, damit der nächste Beitritt nach einem Namen fragt.
   // Version 5 is a deliberate privacy reset: no old default or previously
   // entered full name is carried into a room. The user chooses a fresh label.
-  if (stored?.version === 5) return { name: rawName };
+  if (stored?.version === 5) {
+    removeLegacyValue("es_name");
+    return { name: rawName };
+  }
   const profile = { name: "" };
-  writeJson(KEYS.profile, { version: 5, value: profile });
+  if (writeJson(KEYS.profile, { version: 5, value: profile })) {
+    removeLegacyValue("es_name");
+  }
   return profile;
 }
 

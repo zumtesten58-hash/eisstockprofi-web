@@ -4,7 +4,16 @@
   "version": "2.0.0",
   "type": "module",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test tests/scoring.test.js",
+    "test:rules": "firebase emulators:exec --project demo-eisstock-live --only database \"node --test tests/database-rules.test.js\"",
+    "check": "node --check js/app.js && node --check js/firebase.js && node --check js/room.js && node --check js/scoring.js && node --check js/storage.js && node --check functions/index.js && node --input-type=module -e \"import fs from 'node:fs'; JSON.parse(fs.readFileSync('firebase.database.rules.json', 'utf8')); JSON.parse(fs.readFileSync('firebase.json', 'utf8'));\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase": "13.4.0",
+    "firebase-tools": "15.37.0"
+  },
+  "engines": {
+    "node": ">=24.12.0"
   }
 }
-

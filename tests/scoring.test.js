@@ -5,6 +5,7 @@ import {
   applyStock,
   createInitialState,
   getWinner,
+  normalizeState,
   moveHistory,
   resetState
 } from "../js/scoring.js";
@@ -104,3 +105,24 @@ test("ungültige Mannschaft und Stockzahl werden zurückgewiesen", () => {
   assert.throws(() => applyStock(createInitialState(), "A", 5, settings(), actor, id()), /1 bis 4/);
 });
 
+
+test("Firebase-UIDs werden weder in neuen noch in migrierten Ereignissen gespeichert", () => {
+  const result = applyStock(
+    createInitialState(),
+    "A",
+    1,
+    settings(),
+    { uid: "anonymous-firebase-uid", name: "Gast" },
+    id(),
+    1000
+  );
+
+  assert.equal(Object.hasOwn(result.events.at(-1), "uid"), false);
+
+  const migrated = normalizeState({
+    ...result,
+    events: [{ id: "legacy-event", type: "stock", player: "Gast", uid: "old-firebase-uid", at: 1000 }]
+  });
+  assert.equal(Object.hasOwn(migrated.events[0], "uid"), false);
+  assert.equal(migrated.events[0].player, "Gast");
+});
