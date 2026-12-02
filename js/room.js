@@ -87,9 +87,10 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     ]);
 
     let legacyRoom = null;
-    if (!metaSnapshot.exists() && !membersSnapshot.exists() && !legacyCreatedAtSnapshot.exists()) {
-      // Nur bei sehr alten Räumen ohne Meta-/Mitgliederdaten auf das alte
-      // Schema zurückfallen. Neuere Räume vermeiden diesen vollständigen Read.
+    if (!metaSnapshot.exists() || !membersSnapshot.exists()) {
+      // Alte V3-Räume können noch einen Root-Zeitstempel besitzen, aber keine
+      // aktuellen Meta-/Mitgliederdaten. Nur für diese Legacy-Fälle wird das
+      // vollständige alte Schema gelesen.
       const legacySnapshot = await get(roomRef(code));
       if (!legacySnapshot.exists()) return null;
       legacyRoom = legacySnapshot.val() || {};
