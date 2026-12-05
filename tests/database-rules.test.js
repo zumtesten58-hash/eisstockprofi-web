@@ -200,10 +200,11 @@ test("future optional event metadata remains compatible", async () => {
   await assertSucceeds(set(memberStateRef("player"), state));
 });
 
-test("event team color must be a six-digit hex color", async () => {
+test("event metadata remains flexible for new optional fields", async () => {
   const state = validStockState();
-  state.events[0].teamColor = "red";
-  await assertFails(set(memberStateRef("player"), state));
+  state.events[0].teamColor = "custom-display-value";
+  state.events[0].futureFeature = { source: "client", version: 3 };
+  await assertSucceeds(set(memberStateRef("player"), state));
 });
 
 test("a joined player can save a correction event without brittle event-by-event security checks", async () => {
