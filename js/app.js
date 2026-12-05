@@ -1019,10 +1019,11 @@ async function initializeOnline() {
       if (initialJoinCode && !restoreSavedInviteRoom && !pendingJoinCode && !invitationPromptDismissed) {
         if (tvMode) {
           pendingJoinCode = initialJoinCode;
+          pendingJoinViewer = true;
           pendingJoinSwitchConfirmed = false;
         } else {
           $("join-code-input").value = initialJoinCode;
-          askJoinConfirmation(initialJoinCode);
+          askJoinConfirmation(location.href);
         }
       } else if (session.roomCode && (!initialJoinCode || restoreSavedInviteRoom)) {
         const cache = loadRoomCache(session.roomCode);
@@ -1567,6 +1568,7 @@ async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfi
   if (roomCode && roomCode !== normalized && isRoomOwner()) {
     if (pendingJoinCode === normalized) pendingJoinCode = "";
     pendingJoinSwitchConfirmed = false;
+    pendingJoinViewer = false;
     showToast("Als aktuelle Spielleitung musst du zuerst die Spielleitung übertragen oder den Raum löschen.");
     return;
   }
@@ -1580,6 +1582,7 @@ async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfi
     if (!confirmed) {
       if (pendingJoinCode === normalized) pendingJoinCode = "";
       pendingJoinSwitchConfirmed = false;
+      pendingJoinViewer = false;
       return;
     }
   }
@@ -1631,6 +1634,7 @@ async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfi
     if (pendingJoinCode === normalized) {
       pendingJoinCode = "";
       pendingJoinSwitchConfirmed = false;
+      pendingJoinViewer = false;
     }
     reportOnlineError(error, { operation: "join" });
   }
@@ -2165,23 +2169,31 @@ async function generateQr() {
   }
 }
 
-function extractRoomCode(value) {
+function extractInvitation(value) {
   const source = String(value || "").trim();
   try {
     const url = new URL(source);
-    if (url.origin !== location.origin) return "";
+    if (url.origin !== location.origin) return { code: "", viewer: false };
     const currentPath = new URL(location.href).pathname.replace(/\/$/, "");
     const scanPath = url.pathname.replace(/\/$/, "");
-    if (currentPath !== scanPath) return "";
-    return normalizeRoomCode(url.searchParams.get("join") || "");
+    if (currentPath !== scanPath) return { code: "", viewer: false };
+    return {
+      code: normalizeRoomCode(url.searchParams.get("join") || ""),
+      viewer: url.searchParams.get("viewer") === "1"
+    };
   } catch {
     const code = normalizeRoomCode(source);
-    return /^[A-Z0-9]{6,12}$/.test(code) ? code : "";
+    return { code: /^[A-Z0-9]{6,12}$/.test(code) ? code : "", viewer: false };
   }
 }
 
-function askJoinConfirmation(code) {
-  const normalized = extractRoomCode(code);
+function extractRoomCode(value) {
+  return extractInvitation(value).code;
+}
+
+function askJoinConfirmation(invitation) {
+  const details = extractInvitation(invitation);
+  const normalized = details.code;
   if (!normalized || !/^(?:[A-Z0-9]{6,12}|[A-Za-z0-9!_-]{8})$/.test(normalized)) {
     $("scanner-status").textContent = "Dieser QR-Code ist kein Eisstock-Einladungslink. Erwarte einen Eisstock-Link oder einen gültigen Raumcode (6–12 Zeichen).";
     showToast("Dieser QR-Code enthält keine Eisstock-Einladung.");
@@ -2189,11 +2201,27 @@ function askJoinConfirmation(code) {
   }
   pendingJoinCode = normalized;
   pendingJoinSwitchConfirmed = false;
+  pendingJoinViewer = details.viewer;
+  if (details.viewer) {
+    // Der QR-Code auf der TV-Anzeige ist ausdrücklich ein Zuschauer-Link.
+    // Normale Einladungslinks bleiben unverändert und führen zum Mitspielen.
+    profile = { name: "Zuschauer" };
+    saveProfile(profile);
+    $("profile-name").value = profile.name;
+    joinConfirmationRequired = false;
+    showToast("TV-Einladung erkannt. Du trittst als Zuschauer bei.");
+    if (service && connected) {
+      void joinRoomByCode(normalized, { viewer: true });
+    } else {
+      void initializeOnline();
+    }
+    return;
+  }
+
   joinConfirmationRequired = true;
   $("detected-room-code").textContent = normalized;
   const nameInput = $("join-display-name");
-  // Jede neue Einladung braucht eine bewusste Namenseingabe. Auch ein auf
-  // diesem Gerät gespeicherter Name wird nicht ungefragt übernommen.
+  // Jede normale Einladung braucht eine bewusste Namenseingabe.
   nameInput.value = "";
   nameInput.setCustomValidity("");
   showDialog("confirm-join-dialog");
