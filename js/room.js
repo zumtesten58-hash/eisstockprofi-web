@@ -350,7 +350,7 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
     }
 
     // Alle drei Änderungen werden als ein atomarer Multi-Location-Write gespeichert.
-    // So kann weder ein Zwischenzustand mit zwei Spielleitern noch eine verwaiste
+    // So kann weder ein Zwischenzustand mit zwei Spielleitungs-Konten noch eine verwaiste
     // Owner-Rolle entstehen, wenn das Gerät während der Übergabe die Verbindung verliert.
     try {
       await runOperation("Spielleitung atomar übertragen", path(code), () =>
@@ -384,7 +384,7 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
 
       if (
         latestOwner.val() === newOwnerUid &&
-        latestFormerOwner.val() === "deputy" &&
+        latestFormerOwner.val() === "player" &&
         latestNewOwner.val() === "owner"
       ) {
         // Der atomare Write wurde übernommen; nur die Bestätigung ging verloren.
