@@ -293,11 +293,11 @@ test("the exact scoring transaction used by the app works for an owner", async (
       eventLength: computedState.events?.length,
       snapshot: result.snapshot.val()
     }));
+    assert.equal(result.snapshot.child("pa").val(), DEFAULT_SETTINGS.p1);
+    assert.equal(result.snapshot.child("events/0/id").val(), eventId);
   } finally {
     watcher.stop();
   }
-  assert.equal(result.snapshot.child("pa").val(), DEFAULT_SETTINGS.p1);
-  assert.equal(result.snapshot.child("events/0/id").val(), eventId);
 });
 
 test("an authenticated member can run a read-only no-op transaction for diagnostics", async () => {
