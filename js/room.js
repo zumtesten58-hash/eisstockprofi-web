@@ -574,18 +574,20 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
           probeKey = crypto.randomUUID().replace(/-/g, "");
           probeValue = crypto.randomUUID();
           const transaction = await runOperation("Diagnose: Spielstand-Transaktion testen", `${path(roomCode)}/state`, () =>
-            runTransaction(stateRef(roomCode), current => current
-              ? {
-                  ...current,
-                  diagnosticProbe: {
-                    ...(current.diagnosticProbe || {}),
-                    [uid]: {
-                      ...((current.diagnosticProbe || {})[uid] || {}),
-                      [probeKey]: probeValue
-                    }
+            runTransaction(stateRef(roomCode), current => {
+              if (!current) return;
+              const normalized = normalizeState(current);
+              return {
+                ...normalized,
+                diagnosticProbe: {
+                  ...(current.diagnosticProbe || {}),
+                  [uid]: {
+                    ...((current.diagnosticProbe || {})[uid] || {}),
+                    [probeKey]: probeValue
                   }
                 }
-              : undefined, { applyLocally: false })
+              };
+            }, { applyLocally: false })
           );
           probeCommitted = transaction.committed;
           if (!probeCommitted || transaction.snapshot.child("diagnosticProbe").child(uid).child(probeKey).val() !== probeValue) {
