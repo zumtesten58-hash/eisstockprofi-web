@@ -849,3 +849,70 @@ html, body { scrollbar-width: none; }
 @media (max-width: 520px) {
   .pending-action-controls .button { flex: 1 1 42%; }
 }
+
+
+/* Firebase-Fehlerdialog: gleicher vollständiger Diagnoseinhalt auf Desktop und Smartphone */
+.error-dialog {
+  width: min(620px, calc(100vw - 24px));
+  max-width: 620px;
+  max-height: min(90dvh, 900px);
+  overflow: auto;
+}
+.error-dialog .dialog-header { padding: 16px 18px 12px; }
+.error-dialog .dialog-header h2 { font-size: 19px; }
+.error-dialog-body {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px 18px;
+}
+.error-dialog-message {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.error-dialog-subtitle {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.error-dialog-details {
+  max-height: min(48dvh, 420px);
+  min-height: 130px;
+  overflow: auto;
+  margin: 0;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--text);
+  background: rgba(0, 0, 0, .18);
+  font: 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.error-dialog .dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 2px;
+}
+@media (max-width: 520px) {
+  .error-dialog {
+    width: calc(100vw - 16px);
+    max-height: 94dvh;
+    margin: auto;
+    border-radius: 14px;
+  }
+  .error-dialog .dialog-header { padding: 12px 13px 10px; }
+  .error-dialog-body { gap: 10px; padding: 12px 13px 14px; }
+  .error-dialog-message { font-size: 12px; }
+  .error-dialog-details {
+    max-height: 50dvh;
+    min-height: 155px;
+    font-size: 10px;
+  }
+  .error-dialog .dialog-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .error-dialog .dialog-actions .button { width: 100%; }
+}
