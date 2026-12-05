@@ -7,7 +7,8 @@ const KEYS = Object.freeze({
   session: "eisstock.session.v2",
   localState: "eisstock.local-state.v2",
   roomCache: "eisstock.room-cache.v1",
-  localArchive: "eisstock.local-archive.v1"
+  localArchive: "eisstock.local-archive.v1",
+  pendingAction: "eisstock.pending-action.v1"
 });
 
 function readJson(key, fallback) {
@@ -180,6 +181,35 @@ export function loadLocalArchive() {
 
 export function saveLocalArchive(archive) {
   return writeJson(KEYS.localArchive, { version: 1, value: archive.slice(-100) });
+}
+
+export function loadPendingAction() {
+  const stored = readJson(KEYS.pendingAction, null);
+  const action = stored?.value;
+  if (stored?.version !== 1 || !action || action.version !== 1) return null;
+  if (
+    typeof action.roomCode !== "string" ||
+    typeof action.uid !== "string" ||
+    typeof action.eventId !== "string" ||
+    typeof action.baseFingerprint !== "string" ||
+    !["stock", "history", "new-game"].includes(action.kind)
+  ) return null;
+  return action;
+}
+
+export function savePendingAction(action) {
+  if (!action || typeof action !== "object") return false;
+  return writeJson(KEYS.pendingAction, { version: 1, value: action });
+}
+
+export function clearPendingAction() {
+  try {
+    localStorage.removeItem(KEYS.pendingAction);
+    return true;
+  } catch (error) {
+    console.warn("Offene Spielaktion konnte lokal nicht entfernt werden:", error);
+    return false;
+  }
 }
 
 export function addLocalArchive(entry) {
