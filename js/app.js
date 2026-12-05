@@ -1209,8 +1209,8 @@ function reconcilePendingActionFromSnapshot(remoteState) {
     showToast("Die zuvor offene Spielaktion wurde am Server bestätigt. Es wurde nichts doppelt gebucht.");
     return;
   }
-  pendingRecoveryStatus = result.status;
-  pendingAction = { ...pendingAction, recoveryStatus: result.status };
+  pendingRecoveryStatus = result.canRetry ? "retryable" : result.status;
+  pendingAction = { ...pendingAction, recoveryStatus: pendingRecoveryStatus };
   savePendingAction(pendingAction);
   renderPendingAction();
 }
@@ -1240,8 +1240,8 @@ async function inspectPendingAction() {
       clearPendingActionState();
       showToast("Der Server bestätigt: Die Aktion wurde bereits gespeichert. Es wird nichts erneut gesendet.");
     } else {
-      pendingRecoveryStatus = result.status;
-      pendingAction = { ...pendingAction, recoveryStatus: result.status };
+      pendingRecoveryStatus = result.canRetry ? "retryable" : result.status;
+      pendingAction = { ...pendingAction, recoveryStatus: pendingRecoveryStatus };
       savePendingAction(pendingAction);
       renderPendingAction();
       showToast(result.canRetry
@@ -1315,8 +1315,8 @@ async function commitOnlineAction(kind, details, operation) {
           render();
           return state;
         }
-        pendingRecoveryStatus = result.status;
-        pendingAction = { ...action, recoveryStatus: result.status };
+        pendingRecoveryStatus = result.canRetry ? "retryable" : result.status;
+        pendingAction = { ...action, recoveryStatus: pendingRecoveryStatus };
         savePendingAction(pendingAction);
       } else {
         pendingRecoveryStatus = "unknown";
@@ -1365,8 +1365,8 @@ async function retryPendingAction() {
           clearPendingActionState();
           showToast("Die Aktion war bereits gespeichert. Es wurde nichts doppelt gebucht.");
         } else {
-          pendingRecoveryStatus = result.status;
-          pendingAction = { ...action, recoveryStatus: result.status };
+          pendingRecoveryStatus = result.canRetry ? "retryable" : result.status;
+          pendingAction = { ...action, recoveryStatus: pendingRecoveryStatus };
           savePendingAction(pendingAction);
         }
       } else {
