@@ -14,8 +14,8 @@ Die Datei enthält den vollständigen JSON-Wrapper einschließlich des äußeren
 - Nicht angemeldete Benutzer dürfen keine Räume lesen oder ändern.
 - Angemeldete Benutzer dürfen Metadaten und Teilnehmerliste lesen, um den Raumcode zu prüfen und beizutreten.
 - Einstellungen, Spielstand, Präsenz und Archiv bleiben auf Mitglieder beschränkt.
-- Nur die Spielleitung darf die Raumbezeichnung, gemeinsame Spieleinstellungen, TV-Code-Sichtbarkeit und QR-Vollbildanzeige ändern.
-- Die Raumbezeichnung wird in `meta.seriesName` gespeichert und kann nachträglich angepasst werden.
+- Die Spielleitung und Stellvertretung dürfen die Raumbezeichnung in `meta.seriesName` nachträglich ändern.
+- Gemeinsame Spieleinstellungen, TV-Code-Sichtbarkeit und QR-Vollbildanzeige bleiben der Spielleitung vorbehalten.
 - Ein Besitzerwechsel muss atomar erfolgen. Ein zweiter, unverbundener Besitzer ist nicht zulässig.
 
 ## Rollen im erweiterten Modus
@@ -29,7 +29,7 @@ Die Datei enthält den vollständigen JSON-Wrapper einschließlich des äußeren
 | Leitspieler | Ja | Nein | Nein | Nein |
 | Zuschauer | Nein | Nein | Nein | Nein |
 
-Neue Teilnehmer starten im erweiterten Modus automatisch als **Spieler**. Bereits vorhandene normale Teilnehmer werden beim Aktivieren des erweiterten Modus ebenfalls auf Spieler gesetzt. Die Rolle **Leitspieler** entspricht dem bisherigen Punktezähler: nur Punkte eintragen, keine Korrekturen und keine Neustarts.
+Neue Teilnehmer starten im erweiterten Modus automatisch als **Spieler**. Bereits vorhandene normale Teilnehmer werden beim Aktivieren des erweiterten Modus ebenfalls auf Spieler gesetzt. Im normalen Modus dürfen Mitglieder außer Zuschauern ebenfalls zählen, korrigieren und neue Spiele starten. Die Rolle **Leitspieler** ist die eingeschränkte Punkte-Rolle: nur Punkte eintragen, keine Korrekturen und keine Neustarts.
 
 Die App setzt diese Gameplay-Rechte in der Oberfläche um. Die RTDB-Regeln sichern insbesondere den Zugang, die Mitgliedschaft, Zuschauer-Sperre und Pausenstatus. Sie spielen nicht jede Ereignisfolge serverseitig nach und sind daher kein Schutz vor einem absichtlich modifizierten Client.
 
