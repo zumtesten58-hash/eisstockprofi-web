@@ -2,7 +2,7 @@ import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
-import { get, ref, set, update } from "firebase/database";
+import { get, ref, runTransaction, serverTimestamp, set, update } from "firebase/database";
 
 const PROJECT_ID = "demo-eisstock-live";
 const ROOM_CODE = "ABCDEF1234";
@@ -120,6 +120,46 @@ after(async () => {
 beforeEach(async () => {
   await testEnvironment.clearDatabase();
   await seedRoom();
+});
+
+test("standard-mode participant can join, set presence and submit points", async () => {
+  await testEnvironment.clearDatabase();
+  await seedRoom({ extendedMode: false });
+  const guestDb = testEnvironment.authenticatedContext("guest-1").database();
+  const memberRef = ref(guestDb, `${ROOM_PATH}/members/guest-1`);
+
+  const joined = await runTransaction(memberRef, current => current || {
+    name: "Gast",
+    role: "member",
+    team: "",
+    joinedAt: 200
+  }, { applyLocally: false });
+  assert.equal(joined.committed, true);
+  assert.equal(joined.snapshot.child("role").val(), "member");
+
+  await assertSucceeds(set(ref(guestDb, `${ROOM_PATH}/presence/guest-1`), {
+    connected: true,
+    lastSeen: serverTimestamp()
+  }));
+  await assertSucceeds(set(ref(guestDb, STATE_PATH), validStockState()));
+});
+
+test("standard-mode returning participant can refresh their name without losing membership", async () => {
+  await testEnvironment.clearDatabase();
+  await seedRoom({ extendedMode: false });
+  const memberDb = testEnvironment.authenticatedContext("member").database();
+  const memberRef = ref(memberDb, `${ROOM_PATH}/members/member`);
+
+  const refreshed = await runTransaction(memberRef, current => current ? {
+    ...current,
+    name: "Neuer Anzeigename",
+    joinedAt: current.joinedAt || 200
+  } : undefined, { applyLocally: false });
+
+  assert.equal(refreshed.committed, true);
+  assert.equal(refreshed.snapshot.child("role").val(), "member");
+  assert.equal(refreshed.snapshot.child("name").val(), "Neuer Anzeigename");
+  await assertSucceeds(set(ref(memberDb, STATE_PATH), validStockState()));
 });
 
 test("extended-mode player can submit a valid score", async () => {
