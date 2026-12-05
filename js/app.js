@@ -881,7 +881,7 @@ async function initializeOnline() {
         try {
           await handleOnlineConnected();
         } catch (error) {
-          reportOnlineError(error);
+          reportOnlineError(error, { operation: "reconnect" });
         }
       });
 
@@ -999,12 +999,18 @@ function reportOnlineError(error, { operation = "", requestedRole = "" } = {}) {
   const code = error?.code || "";
 
   if (/PERMISSION_DENIED|permission_denied/i.test(text) || /permission-denied/i.test(code)) {
+    const operationLabels = {
+      join: "Raumbe itritt / Mitgliedschaft",
+      reconnect: "Wiederverbindung zum Raum",
+      presence: "Online-Status",
+      score: "Punkte speichern",
+      role: "Rolle ändern"
+    };
+    const label = operationLabels[operation] || operation || "Datenbankzugriff";
     if (requestedRole) {
-      showToast(`Firebase hat die Rollenänderung auf „${roleLabel(requestedRole)}“ abgelehnt. Bitte veröffentliche die aktuelle Datei firebase.database.rules.json in Realtime Database → Rules.`);
-    } else if (operation === "score" && meta.extendedMode && currentRole() === "player") {
-      showToast("Firebase hat die Punkteänderung für die Rolle „Spieler“ abgelehnt. Bitte veröffentliche die aktuelle Datei firebase.database.rules.json in Realtime Database → Rules.");
+      showToast(`Firebase hat „${roleLabel(requestedRole)}“ beim Vorgang „${label}“ abgelehnt (${code || "permission_denied"}).`);
     } else {
-      showToast("Firebase hat den Zugriff verweigert. Prüfe, ob die aktuellen Realtime-Database-Regeln veröffentlicht sind.");
+      showToast(`Firebase hat „${label}“ abgelehnt (${code || "permission_denied"}). Prüfe die Realtime-Database-Regeln und die Raum-Mitgliedschaft.`);
     }
   } else if (/wurde nicht gefunden|not found/i.test(text)) {
     showToast(text);
@@ -1144,7 +1150,7 @@ async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfi
       pendingJoinCode = "";
       pendingJoinSwitchConfirmed = false;
     }
-    reportOnlineError(error);
+    reportOnlineError(error, { operation: "join" });
   }
 }
 async function saveSettingsAction() {
