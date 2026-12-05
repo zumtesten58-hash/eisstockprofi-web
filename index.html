@@ -28,7 +28,7 @@
       <div class="tv-actions" id="tv-actions" hidden>
         <span class="tv-live-status"><i class="tv-live-dot" aria-hidden="true"></i><span>LIVE</span></span>
         <button class="button button-quiet" id="tv-theme-button" type="button" aria-label="Helles Design einschalten">Hell</button>
-        <button class="button button-quiet" id="tv-qr-button" type="button">Einladung / QR</button>
+        <button class="button button-quiet" id="tv-qr-button" type="button" hidden>Einladung / QR</button>
         <button class="button button-primary" id="fullscreen-button" type="button">Vollbild</button>
       </div>
     </header>
@@ -113,6 +113,12 @@
       <span id="tv-room-label">Eisstock · Live-Spielstand</span>
       <span id="tv-last-update">Warte auf Aktualisierung …</span>
     </section>
+    <aside class="tv-invite-panel" id="tv-invite-panel" hidden aria-label="Einladung zum Eisstock-Raum">
+      <strong>Mitspielen</strong>
+      <canvas id="tv-qr-canvas" width="320" height="320" aria-label="QR-Code zum Beitreten"></canvas>
+      <span class="tv-invite-code" id="tv-invite-code"></span>
+      <span class="tv-invite-status" id="tv-invite-status" aria-live="polite">QR-Code zum Beitreten</span>
+    </aside>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -199,6 +205,10 @@
           <button class="button button-secondary" id="enable-advanced-button" type="button">Aktivieren</button>
         </div>
         <div class="room-admin-actions" id="room-admin-actions">
+          <div class="tv-code-visibility-setting" id="tv-code-visibility-setting" hidden>
+            <label class="check-field"><input id="tv-code-visible-checkbox" type="checkbox"><span>Beitrittscode und QR-Code im TV-Modus anzeigen</span></label>
+            <p class="form-hint">Standardmäßig ausgeschaltet. Nur die Spielleitung kann diese Anzeige freigeben. Alle anderen können den TV-Modus ohne sichtbaren Gruppencode öffnen.</p>
+          </div>
           <button class="button button-secondary full-width" id="tv-mode-button" type="button">TV-Ansicht in neuem Fenster öffnen</button>
           <button class="button button-quiet full-width" id="copy-tv-link-button" type="button">TV-Link für Smart-TV kopieren</button>
           <button class="button button-danger full-width" id="leave-room-button" type="button">Raum verlassen</button>
