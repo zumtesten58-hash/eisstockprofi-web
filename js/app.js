@@ -379,7 +379,12 @@ function render() {
 
 function renderEventHistory() {
   const list = $("event-list");
-  const events = Array.isArray(state.events) ? state.events.slice(-20) : [];
+  const events = Array.isArray(state.events)
+    ? state.events
+        .map((event, index) => ({ event: event || {}, index }))
+        .sort((a, b) => ((Number(b.event.at) || 0) - (Number(a.event.at) || 0)) || (b.index - a.index))
+        .slice(0, 20)
+    : [];
   list.replaceChildren();
   if (events.length === 0) {
     const empty = document.createElement("li");
@@ -388,18 +393,23 @@ function renderEventHistory() {
     list.append(empty);
     return;
   }
-  for (const event of events) {
+  for (const entry of events) {
+    const event = entry.event;
     const item = document.createElement("li");
     item.className = "event-item";
     const mark = document.createElement("span");
     mark.className = "event-mark";
-    if (event.team === "B") mark.style.background = settings.cb;
-    if (event.team === "A") mark.style.background = settings.ca;
+    if (/^#[0-9a-f]{6}$/i.test(String(event.teamColor || ""))) {
+      mark.style.background = event.teamColor;
+    }
     const label = document.createElement("span");
     label.textContent = describeEvent(event);
     const time = document.createElement("time");
+    time.dateTime = Number.isFinite(event.at) ? new Date(event.at).toISOString() : "";
     time.textContent = Number.isFinite(event.at)
-      ? new Date(event.at).toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" })
+      ? new Date(event.at).toLocaleString("de-AT", {
+          day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"
+        })
       : "";
     item.append(mark, label, time);
     list.append(item);
@@ -407,11 +417,17 @@ function renderEventHistory() {
 }
 
 function describeEvent(event) {
-  // Do not display stored operator names: older events may contain real names.
-  if (event.type === "stock") return `${event.count} ${event.count === 1 ? "Stock" : "Stöcke"} für ${event.team === "A" ? settings.na : settings.nb}`;
+  // Teamnamen werden pro Ereignis gespeichert. Bei alten Ereignissen ohne
+  // Namens-Snapshot bleiben wir neutral, statt heutige Namen rückwirkend zuzuweisen.
+  const teamName = event.teamName || (event.team === "A"
+    ? (event.teamNameA || "Team A")
+    : (event.teamNameB || "Team B"));
+  if (event.type === "stock") return `${event.count} ${event.count === 1 ? "Stock" : "Stöcke"} für ${teamName}`;
   if (event.type === "undo") return "Eintrag korrigiert";
   if (event.type === "redo") return "Korrektur wiederhergestellt";
-  if (event.type === "new-game") return "Neues Spiel gestartet";
+  if (event.type === "new-game") {
+    return `Neues Spiel gestartet · ${event.teamNameA || "Team A"} gegen ${event.teamNameB || "Team B"}`;
+  }
   return "Spielaktion";
 }
 
@@ -577,16 +593,53 @@ function renderRoleList() {
 }
 
 function combinedArchive() {
-  if (roomCode) return Object.values(remoteArchive || {}).sort((a, b) => (b.finishedAt || 0) - (a.finishedAt || 0));
-  return [...localArchive].sort((a, b) => (b.finishedAt || 0) - (a.finishedAt || 0));
+  const items = roomCode
+    ? Object.values(remoteArchive || {})
+    : [...localArchive];
+  return items
+    .filter(item => item && typeof item === "object")
+    .sort((a, b) =>
+      ((Number(b.finishedAt) || 0) - (Number(a.finishedAt) || 0)) ||
+      ((Number(b.startedAt) || 0) - (Number(a.startedAt) || 0)) ||
+      String(b.gameId || "").localeCompare(String(a.gameId || ""))
+    );
+}
+
+function formatDuration(milliseconds) {
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) return "–";
+  const totalMinutes = Math.round(milliseconds / 60000);
+  if (totalMinutes < 60) return `${totalMinutes} Min.`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes ? `${hours} Std. ${minutes} Min.` : `${hours} Std.`;
 }
 
 function renderArchive() {
   const archiveItems = combinedArchive();
   $("archive-count").textContent = `${archiveItems.length} Spiele`;
   $("stat-games").textContent = archiveItems.length;
-  $("stat-a-wins").textContent = archiveItems.filter(item => item.winner === "A").length;
-  $("stat-b-wins").textContent = archiveItems.filter(item => item.winner === "B").length;
+
+  // Keine dauerhafte Team-A/Team-B-Identität unterstellen: Die Teams können
+  // von Spiel zu Spiel wechseln. Deshalb nur spielübergreifende Kennzahlen,
+  // die aus den gespeicherten Einzelpartien zuverlässig ableitbar sind.
+  const timedGames = archiveItems.filter(item =>
+    Number.isFinite(item.startedAt) &&
+    Number.isFinite(item.finishedAt) &&
+    item.finishedAt >= item.startedAt
+  );
+  const averageDuration = timedGames.length
+    ? timedGames.reduce((sum, item) => sum + item.finishedAt - item.startedAt, 0) / timedGames.length
+    : null;
+  $("stat-average-duration").textContent = averageDuration === null ? "–" : formatDuration(averageDuration);
+
+  const scoredGames = archiveItems.filter(item =>
+    Number.isFinite(item.score?.ga) && Number.isFinite(item.score?.gb)
+  );
+  const averageGamePoints = scoredGames.length
+    ? scoredGames.reduce((sum, item) => sum + item.score.ga + item.score.gb, 0) / scoredGames.length
+    : null;
+  $("stat-average-score").textContent = averageGamePoints === null ? "–" : averageGamePoints.toFixed(1);
+
   const list = $("archive-list");
   list.replaceChildren();
   if (!archiveItems.length) {
@@ -596,14 +649,43 @@ function renderArchive() {
     list.append(empty);
     return;
   }
-  archiveItems.slice(0, 8).forEach(item => {
+
+  archiveItems.slice(0, 20).forEach(item => {
     const row = document.createElement("div");
     row.className = "archive-item";
-    const teams = document.createElement("span");
-    teams.textContent = `${item.teamA || settings.na} ${item.score?.ga ?? 0} : ${item.score?.gb ?? 0} ${item.teamB || settings.nb}`;
-    const date = document.createElement("span");
-    date.textContent = Number.isFinite(item.finishedAt) ? new Date(item.finishedAt).toLocaleDateString("de-AT") : "";
-    row.append(teams, date);
+
+    const main = document.createElement("div");
+    main.className = "archive-item-main";
+    const teams = document.createElement("strong");
+    // Never use the current settings as a fallback for an old match. Its team
+    // names belong to the match snapshot, not to today's teams.
+    const teamA = item.teamA || "Team A";
+    const teamB = item.teamB || "Team B";
+    teams.textContent = `${teamA} ${item.score?.ga ?? 0} : ${item.score?.gb ?? 0} ${teamB}`;
+
+    const outcome = document.createElement("span");
+    outcome.className = "archive-item-outcome";
+    const winnerName = item.winner === "A" ? teamA : (item.winner === "B" ? teamB : "");
+    outcome.textContent = winnerName ? `Sieger: ${winnerName}` : (item.winner === "draw" ? "Unentschieden" : "Ergebnis gespeichert");
+
+    const series = document.createElement("span");
+    series.className = "archive-item-series";
+    series.textContent = item.seriesName ? `Runde: ${item.seriesName}` : "";
+    main.append(teams, outcome);
+    if (series.textContent) main.append(series);
+
+    const metaInfo = document.createElement("div");
+    metaInfo.className = "archive-item-meta";
+    const date = document.createElement("time");
+    date.textContent = Number.isFinite(item.finishedAt)
+      ? new Date(item.finishedAt).toLocaleString("de-AT", { dateStyle: "short", timeStyle: "short" })
+      : "Datum unbekannt";
+    const duration = document.createElement("span");
+    duration.textContent = Number.isFinite(item.startedAt) && Number.isFinite(item.finishedAt)
+      ? formatDuration(item.finishedAt - item.startedAt)
+      : "";
+    metaInfo.append(date, duration);
+    row.append(main, metaInfo);
     list.append(row);
   });
 }
@@ -895,13 +977,17 @@ function handleRoomDeleted() {
   render();
 }
 
-function reportOnlineError(error) {
+function reportOnlineError(error, { operation = "" } = {}) {
   console.error(error);
   const text = error?.message || "Unbekannter Fehler";
   const code = error?.code || "";
 
   if (/PERMISSION_DENIED|permission_denied/i.test(text) || /permission-denied/i.test(code)) {
-    showToast("Firebase hat den Zugriff verweigert. Prüfe, ob die aktuellen Realtime-Database-Regeln veröffentlicht sind.");
+    if (operation === "score" && meta.extendedMode && currentRole() === "player") {
+      showToast("Firebase lehnt die Punkteingabe für die Rolle „Spieler“ ab. Der GitHub-Regelstand erlaubt sie bereits; wahrscheinlich müssen die aktualisierten Datenbankregeln noch auf Firebase veröffentlicht werden.");
+    } else {
+      showToast("Firebase hat den Zugriff verweigert. Prüfe, ob die aktuellen Realtime-Database-Regeln veröffentlicht sind.");
+    }
   } else if (/wurde nicht gefunden|not found/i.test(text)) {
     showToast(text);
   } else if (/functions\/not-found|function.*not found/i.test(`${code} ${text}`)) {
@@ -1139,7 +1225,7 @@ async function addStock(team, count) {
     }
     render();
   } catch (error) {
-    reportOnlineError(error);
+    reportOnlineError(error, { operation: "score" });
   }
 }
 
@@ -1150,9 +1236,9 @@ async function historyStep(direction) {
   const actor = { uid, name: profile.name || currentMember()?.name || "Lokal" };
   try {
     if (roomCode) {
-      state = await service.transactState(roomCode, current => moveHistory(current, direction, actor, eventId, timestamp));
+      state = await service.transactState(roomCode, current => moveHistory(current, direction, actor, eventId, timestamp, settings));
     } else {
-      const next = moveHistory(state, direction, actor, eventId, timestamp);
+      const next = moveHistory(state, direction, actor, eventId, timestamp, settings);
       if (!next) return;
       state = next;
       saveLocalState(state);
@@ -1181,9 +1267,9 @@ async function newGame() {
   try {
     if (roomCode) {
       if (state.win) await service.archiveFinishedGame(roomCode, state, meta, settings, members);
-      state = await service.transactState(roomCode, current => resetState(current, actor, eventId, newGameId, timestamp));
+      state = await service.transactState(roomCode, current => resetState(current, actor, eventId, newGameId, timestamp, settings));
     } else {
-      state = resetState(state, actor, eventId, newGameId, timestamp);
+      state = resetState(state, actor, eventId, newGameId, timestamp, settings);
       saveLocalState(state);
     }
     lastWinnerDialogGameId = "";
