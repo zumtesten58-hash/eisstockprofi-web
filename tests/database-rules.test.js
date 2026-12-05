@@ -121,6 +121,12 @@ test("extended-mode player can submit a valid score", async () => {
   await assertSucceeds(set(memberStateRef("player"), validStockState()));
 });
 
+test("room owner can assign the player role and that member can then score", async () => {
+  const ownerDb = testEnvironment.authenticatedContext("owner").database();
+  await assertSucceeds(update(ref(ownerDb, `${ROOM_PATH}/members/member`), { role: "player" }));
+  await assertSucceeds(set(memberStateRef("member"), validStockState()));
+});
+
 test("extended-mode player cannot submit an undo event", async () => {
   const state = initialState();
   state.events = [{
