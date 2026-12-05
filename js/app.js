@@ -84,6 +84,8 @@ let joinConfirmationRequired = false;
 let joinInProgress = false;
 let sharedWriteInProgress = false;
 let invitationPromptDismissed = false;
+const archiveWritesInProgress = new Set();
+const archiveFailureNotified = new Set();
 
 function hideToast() {
   const toast = $("toast");
@@ -787,10 +789,21 @@ async function archiveFinishedGame() {
     teamB: settings.nb
   };
   if (roomCode && service && connected) {
+    const archiveKey = `${roomCode}:${state.gameId}`;
+    if (archiveWritesInProgress.has(archiveKey)) return;
+    archiveWritesInProgress.add(archiveKey);
     try {
       await service.archiveFinishedGame(roomCode, state, meta, settings, members);
+      archiveFailureNotified.delete(archiveKey);
     } catch (error) {
-      console.warn("Spielarchiv konnte nicht synchronisiert werden:", error);
+      // render() can run for every live update. Show a failed archive write only
+      // once per game while continuing to retry on later renders/reconnects.
+      if (!archiveFailureNotified.has(archiveKey)) {
+        archiveFailureNotified.add(archiveKey);
+        reportOnlineError(error, { operation: "Spiel archivieren" });
+      }
+    } finally {
+      archiveWritesInProgress.delete(archiveKey);
     }
   } else if (!roomCode) {
     localArchive = addLocalArchive(item);
@@ -986,7 +999,10 @@ async function initializeOnline() {
       // Ein gespeicherter Online-Raum bleibt als Offline-Ansicht erkennbar.
       if (!roomCode && session.roomCode) roomCode = session.roomCode;
       updateConnectionStatus();
-      showToast(`Online-Verbindung konnte nicht gestartet werden: ${onlineError}`);
+      reportOnlineError(error, {
+        operation: "Firebase-Anmeldung und Datenbankstart",
+        path: "Firebase Authentication / Realtime Database"
+      });
     }
   })();
 
@@ -1232,7 +1248,7 @@ async function joinRoomByCode(code, { quiet = false, viewer = false, switchConfi
       try {
         await service.leaveRoom(previousRoom);
       } catch (error) {
-        console.warn("Vorheriger Raum konnte nicht vollständig verlassen werden:", error);
+        reportOnlineError(error, { operation: "Vorherigen Raum verlassen" });
       }
     }
     membershipEnsuredCode = normalized;
@@ -1284,7 +1300,7 @@ async function saveSettingsAction() {
     closeDialog("settings-dialog");
     showToast("Einstellungen gespeichert.");
   } catch (error) {
-    showToast(error.message || "Einstellungen konnten nicht gespeichert werden.");
+    reportOnlineError(error, { operation: "Einstellungen speichern" });
   }
 }
 
@@ -1321,7 +1337,7 @@ async function resetSettings() {
     render();
     showToast("Teamfarben, Wertung und persönliches Design wurden auf Standard gesetzt.");
   } catch (error) {
-    showToast(error.message || "Einstellungen konnten nicht zurückgesetzt werden.");
+    reportOnlineError(error, { operation: "Einstellungen zurücksetzen" });
   }
 }
 
@@ -1536,7 +1552,7 @@ async function leaveRoom() {
   try {
     await service.leaveRoom(oldCode);
   } catch (error) {
-    console.warn("Austritt konnte nicht vollständig bestätigt werden:", error);
+    reportOnlineError(error, { operation: "Raum verlassen" });
   }
   if (roomUnsubscribe) roomUnsubscribe();
   roomUnsubscribe = null;
