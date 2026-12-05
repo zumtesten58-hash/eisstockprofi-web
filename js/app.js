@@ -137,9 +137,11 @@ function showErrorToast(title, message, diagnostics) {
         copy.textContent = "Kopieren nicht verfügbar";
       }
     };
-    $("close-error-dialog").onclick = () => {
+    const closeError = () => {
       if (dialog.open) dialog.close();
     };
+    $("close-error-dialog").onclick = closeError;
+    $("close-error-dialog-footer").onclick = closeError;
 
     // Eigenes Dialogfenster statt eines Toasts innerhalb des Einstellungsdialogs:
     // Auf kleinen Displays bleiben Meldung und vollständige Diagnosedaten sichtbar.
@@ -1140,13 +1142,12 @@ function reportOnlineError(error, options = {}) {
   const requestedRole = options.requestedRole || "";
   const operation = details.operation.toLowerCase();
   const isStateWrite = operation.includes("spielstand");
-  const scoreRoles = meta.extendedMode
-    ? ["owner", "deputy", "referee", "scorer", "player", "member"]
-    : ["owner", "deputy", "referee", "scorer", "player", "member", "viewer"];
+  const roleAllowsScore = meta.extendedMode
+    ? ["owner", "deputy", "referee", "scorer", "player", "member"].includes(role)
+    : role !== "viewer";
   const locallyAllowedToScore = Boolean(
     roomCode && connected && stateLoaded && !meta.paused &&
-    memberLoaded && scoreRoles.includes(role) &&
-    (!meta.extendedMode || role !== "viewer")
+    memberLoaded && roleAllowsScore
   );
   let explanation;
 
