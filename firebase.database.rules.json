@@ -173,7 +173,8 @@
           },
           "$other": {
             ".validate": true
-          }
+          },
+          ".read": "auth != null"
         },
         "archive": {
           "$gameId": {
