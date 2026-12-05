@@ -196,6 +196,16 @@ test("the complete room-creation transaction used by the app is accepted", async
   await assertSucceeds(remove(ref(db, `rooms/${code}`)));
 });
 
+test("an authenticated owner can update a harmless state timestamp through a transaction", async () => {
+  const db = testEnvironment.authenticatedContext("owner").database();
+  const stateRef = ref(db, STATE_PATH);
+  const result = await runTransaction(stateRef, current => {
+    if (!current) return;
+    return { ...current, updatedAt: Number(current.updatedAt || 0) + 1 };
+  }, { applyLocally: false });
+  assert.equal(result.committed, true);
+});
+
 test("the exact scoring transaction used by the app works for an owner", async () => {
   const db = testEnvironment.authenticatedContext("owner").database();
   const stateRef = ref(db, STATE_PATH);
@@ -224,6 +234,7 @@ test("the exact scoring transaction used by the app works for an owner", async (
   assert.ok(updaterCalls >= 1);
   assert.equal(updaterSawCurrent, true);
   assert.ok(computedState);
+  console.log("score transaction diagnostic", { updaterCalls, updaterSawCurrent, hasHistory: Array.isArray(computedState.history), historyLength: computedState.history?.length, eventLength: computedState.events?.length, committed: result.committed });
   assert.equal(result.committed, true);
   assert.equal(result.snapshot.child("pa").val(), DEFAULT_SETTINGS.p1);
   assert.equal(result.snapshot.child("events/0/id").val(), eventId);
