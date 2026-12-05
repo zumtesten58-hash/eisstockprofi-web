@@ -53,3 +53,15 @@ test("Firebase paths redact both room codes and member identifiers", () => {
     "rooms/{Raumcode}/presence/{UID}"
   );
 });
+
+test("permission_denied text is normalized when the SDK omits error.code", () => {
+  const error = annotateFirebaseOperation(
+    new Error("Firebase: Error (PERMISSION_DENIED: Permission denied)"),
+    "Spielstand speichern",
+    "rooms/ROOM123456/state"
+  );
+  const details = getFirebaseErrorDetails(error);
+  assert.equal(details.code, "PERMISSION_DENIED");
+  assert.equal(details.classification, "permission-denied");
+  assert.equal(details.path, "rooms/{Raumcode}/state");
+});
