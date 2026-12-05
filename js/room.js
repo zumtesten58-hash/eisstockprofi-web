@@ -58,6 +58,7 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
           creatorUid: uid,
           extendedMode: false,
           paused: false,
+          tvCodeVisible: false,
           seriesId: crypto.randomUUID(),
           seriesName: String(seriesName || "").trim().slice(0, 40),
           createdAt
@@ -151,23 +152,31 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
       }
     }
 
-    const members = roomData.members || {};
-
     const cleanName = cleanPlayerName(name);
     if (!cleanName) throw new Error("Ein Anzeigename ist erforderlich. Bitte gib einen Namen oder Spitznamen ein.");
+
+    const ownMemberRef = memberRef(code);
+    const ownMemberSnapshot = await get(ownMemberRef);
+    if (ownMemberSnapshot.exists()) {
+      // Bei einer Rückkehr nur den Anzeigenamen aktualisieren. Ein vollständiger
+      // Schreibvorgang des ganzen Mitgliedsdatensatzes kann durch alte oder
+      // zusätzliche Felder in älteren Räumen unnötig an Firebase-Regeln scheitern.
+      await set(ref(db, `${path(code)}/members/${uid}/name`), cleanName);
+      return roomData;
+    }
+
     const defaultRole = viewer ? "viewer" : (roomMeta.extendedMode ? "player" : (roomMeta.ownerUid === uid ? "owner" : "member"));
-    const memberTransaction = await runTransaction(memberRef(code), current => {
-      if (current) {
-        return {
-          ...current,
-          name: cleanName,
-          joinedAt: current.joinedAt || Date.now()
-        };
-      }
+    const memberTransaction = await runTransaction(ownMemberRef, current => {
+      if (current) return current;
       return { name: cleanName, role: defaultRole, team: "", joinedAt: Date.now() };
     }, { applyLocally: false });
 
     if (!memberTransaction.committed) throw new Error("Der Beitritt konnte nicht gespeichert werden.");
+    // Falls ein zweiter Tab denselben Benutzer exakt gleichzeitig hinzugefügt
+    // hat, wird danach ausschließlich der Name aktualisiert.
+    if (memberTransaction.snapshot.child("name").val() !== cleanName) {
+      await set(ref(db, `${path(code)}/members/${uid}/name`), cleanName);
+    }
     return roomData;
   }
 
@@ -263,25 +272,33 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     }
 
     const previousCurrentRole = currentMemberSnapshot.child("role").val() || "owner";
+    const previousNewRole = newMemberSnapshot.child("role").val() || "member";
 
-    // Erst die Owner-UID wechseln, damit die Datenbankregeln den bisherigen
-    // Owner beim anschließenden Herabstufen nicht als aktuellen Owner behandeln.
-    await set(ownerRef, newOwnerUid);
+    // Zuerst wird der neue Owner als Rolle eingetragen, solange der bisherige
+    // Owner noch die Berechtigung besitzt. Danach wechselt der Owner-Zeiger.
+    // Erst ganz zum Schluss wird der bisherige Owner zum Stellvertreter.
+    await update(memberRef(code, newOwnerUid), { role: "owner" });
     try {
+      await set(ownerRef, newOwnerUid);
       await update(memberRef(code, currentOwnerUid), { role: "deputy" });
-      await update(memberRef(code, newOwnerUid), { role: "owner" });
     } catch (error) {
-      try {
-        const latestNewMember = await get(memberRef(code, newOwnerUid));
-        // Hat der Server die letzte Änderung trotz Verbindungsfehler bereits
-        // übernommen, ist die Übergabe abgeschlossen und muss nicht zurück.
-        if (latestNewMember.child("role").val() === "owner") return;
+      const latestOwner = await get(ownerRef).catch(() => null);
+      if (latestOwner?.val() === newOwnerUid) {
+        // Der Owner-Wechsel ist bereits auf dem Server. Ein kurzzeitiger
+        // Verbindungsfehler beim Herabstufen wird noch einmal versucht.
+        try {
+          await update(memberRef(code, currentOwnerUid), { role: "deputy" });
+          return;
+        } catch (retryError) {
+          throw new Error("Die Spielleitung wurde übertragen, aber die frühere Spielleitung konnte noch nicht als Stellvertreter gespeichert werden. Bitte Teilnehmerrollen erneut öffnen.");
+        }
+      }
 
-        // Die Regeln erlauben dem bisherigen Owner/Stellvertreter die Rücknahme,
-        // solange der neu eingetragene Owner seine Owner-Rolle noch nicht hat.
-        await set(ownerRef, currentOwnerUid);
-        const latestCurrentMember = await get(memberRef(code, currentOwnerUid));
-        if (latestCurrentMember.child("role").val() !== previousCurrentRole) {
+      // Solange der Owner-Zeiger unverändert ist, kann der aktuelle Owner
+      // einen bereits vorbereiteten Rollenwechsel sicher zurücknehmen.
+      try {
+        await update(memberRef(code, newOwnerUid), { role: previousNewRole });
+        if (previousCurrentRole !== "owner") {
           await update(memberRef(code, currentOwnerUid), { role: previousCurrentRole });
         }
       } catch (rollbackError) {
