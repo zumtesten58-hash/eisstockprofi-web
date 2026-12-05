@@ -21,6 +21,10 @@
             ".write": "auth != null && !data.exists() && auth.uid === root.child('rooms').child($roomCode).child('meta').child('ownerUid').val()",
             ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 128"
           },
+          "createdAt": {
+            ".write": "auth != null && auth.uid === root.child('rooms').child($roomCode).child('meta').child('ownerUid').val()",
+            ".validate": "newData.isNumber()"
+          },
           "schemaVersion": {
             ".write": "auth != null && auth.uid === root.child('rooms').child($roomCode).child('meta').child('ownerUid').val()",
             ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 10"
