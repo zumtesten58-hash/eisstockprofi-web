@@ -41,6 +41,7 @@ const query = new URLSearchParams(location.search);
 const tvMode = query.get("tv") === "1";
 const initialJoinCode = normalizeRoomCode(query.get("join") || "");
 const initialJoinViewer = query.get("viewer") === "1";
+const readOnlySession = tvMode || initialJoinViewer;
 
 let settings = loadSettings();
 let appearance = loadAppearance();
@@ -91,6 +92,7 @@ let ownerIdentityMismatchNotified = false;
 let lastWinnerDialogGameId = "";
 let cachedQrUrl = "";
 let tvQrPendingUrl = "";
+let tvQrVisible = false;
 let qrLibraryPromise = null;
 let jsQrLibraryPromise = null;
 let pendingJoinCode = "";
@@ -367,7 +369,7 @@ function canManageRoom() {
 }
 
 function canScore() {
-  if ((tvMode && !roomCode) || (state.win && !settings.endless)) return false;
+  if (readOnlySession || (state.win && !settings.endless)) return false;
   if (!roomCode) return true;
   if (!connected || !stateLoaded || meta.paused) return false;
   if (!meta.extendedMode) return currentRole() !== "viewer";
@@ -381,18 +383,18 @@ function canScoreTeam(_team) {
 }
 
 function canCorrect() {
-  if (meta.paused || (tvMode && !roomCode)) return false;
+  if (readOnlySession || meta.paused) return false;
   if (!roomCode) return true;
   if (!connected || !stateLoaded) return false;
-  if (!meta.extendedMode) return currentRole() !== "viewer";
+  if (!meta.extendedMode) return !["viewer", "scorer"].includes(currentRole());
   return ["owner", "deputy", "referee", "player", "member"].includes(currentRole());
 }
 
 function canReset() {
-  if (meta.paused || (tvMode && !roomCode)) return false;
+  if (readOnlySession || meta.paused) return false;
   if (!roomCode) return true;
   if (!connected || !stateLoaded) return false;
-  if (!meta.extendedMode) return currentRole() !== "viewer";
+  if (!meta.extendedMode) return !["viewer", "scorer"].includes(currentRole());
   return ["owner", "deputy", "referee", "player", "member"].includes(currentRole());
 }
 
@@ -437,12 +439,11 @@ function render() {
   $("team-card-a").style.borderColor = settings.ca;
   $("team-card-b").style.borderColor = settings.cb;
 
-  const tvInviteVisible = Boolean(roomCode && meta.tvCodeVisible === true);
   const roomLabel = roomCode
-    ? (tvMode && !tvInviteVisible ? "ONLINE · LIVE-SPIELSTAND" : `ONLINE · ${roomCode}`)
+    ? (tvMode ? "ONLINE · LIVE-SPIELSTAND" : `ONLINE · ${roomCode}`)
     : "LOKALER SPIELSTAND";
   $("room-info").textContent = state.win && !settings.endless ? `${roomLabel} · BEENDET` : roomLabel;
-  $("connection-strip").hidden = !roomCode;
+  $("connection-strip").hidden = !roomCode || tvMode;
   $("connection-strip").classList.toggle("connected", Boolean(roomCode && connected));
   $("connection-strip").classList.toggle("warning", Boolean(roomCode && !connected));
   $("connection-dot").style.background = roomCode ? (connected ? "#43d39e" : "#f2bf59") : "#8797a6";
@@ -458,33 +459,29 @@ function render() {
   $("undo-button").disabled = !canCorrect() || state.hIdx <= 0;
   $("redo-button").disabled = !canCorrect() || state.hIdx >= state.history.length - 1;
   $("new-game-button").disabled = !canReset();
-  $("score-controls").hidden = tvMode && !(scoreAllowed || currentRole() === "player");
-  $("history-controls").hidden = tvMode && !canCorrect();
+  $("score-controls").hidden = tvMode || currentRole() === "viewer";
+  $("history-controls").hidden = tvMode || currentRole() === "viewer";
   $("event-panel").hidden = tvMode;
   $("app-footer").hidden = tvMode;
-  $("top-actions").hidden = tvMode && !isRoomOwner();
+  $("top-actions").hidden = tvMode || currentRole() === "viewer";
   $("tv-actions").hidden = !tvMode;
   $("tv-footer").hidden = !tvMode;
   const tvWinner = getWinner(state);
   $("tv-room-label").textContent = state.win && !settings.endless
     ? `SPIEL BEENDET · ${tvWinner === "A" ? settings.na : settings.nb} GEWINNT`
-    : (roomCode
-        ? (tvInviteVisible ? `Eisstock · Raum ${roomCode}` : "Eisstock · Live-Spielstand")
-        : "Eisstock · Lokale Anzeige");
+    : (roomCode ? "Eisstock · Live-Spielstand" : "Eisstock · Lokale Anzeige");
   $("tv-last-update").textContent = state.win && !settings.endless
     ? `Endstand ${state.ga} : ${state.gb}`
     : (state.updatedAt ? `Aktualisiert ${new Date(state.updatedAt).toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" })}` : "Warte auf Aktualisierung …");
   $("team-card-a").classList.toggle("winner-team", Boolean(state.win && tvWinner === "A"));
   $("team-card-b").classList.toggle("winner-team", Boolean(state.win && tvWinner === "B"));
-  $("tv-qr-button").hidden = !(tvMode && tvInviteVisible);
-  $("tv-qr-button").disabled = !(tvMode && tvInviteVisible);
-  updateTvInvitePanel();
-  const isFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
-  $("fullscreen-button").textContent = isFullscreen ? "Vollbild beenden" : "Vollbild";
+  $("tv-qr-button").hidden = !(tvMode && roomCode);
+  $("tv-qr-button").textContent = tvQrVisible ? "QR-Code ausblenden" : "QR-Code anzeigen";
+  $("tv-qr-button").setAttribute("aria-expanded", String(tvQrVisible));
   $("tv-theme-button").textContent = appearance.theme === "light" ? "Dunkelmodus" : "Hellmodus";
   $("tv-theme-button").title = appearance.theme === "light" ? "Zum dunklen Design wechseln" : "Zum hellen Design wechseln";
   $("tv-theme-button").setAttribute("aria-label", $("tv-theme-button").title);
-  $("tv-fullscreen-controls").hidden = !(tvMode && isFullscreen);
+  updateTvInvitePanel();
 
   renderEventHistory();
   renderOnlinePanel();
@@ -592,12 +589,6 @@ function renderOnlinePanel() {
   $("advanced-entry").hidden = !active || meta.extendedMode || !isRoomOwner();
   $("advanced-mode-state").textContent = meta.extendedMode ? "Erweiterter Modus ist aktiv" : "Erweiterter Modus ist ausgeschaltet";
   $("room-admin-actions").hidden = !active;
-  const canShowTvCodeSetting = active && isRoomOwner();
-  $("tv-code-visibility-setting").hidden = !canShowTvCodeSetting;
-  $("tv-code-visible-checkbox").checked = meta.tvCodeVisible === true;
-  $("tv-code-visible-checkbox").disabled = !connected || !canShowTvCodeSetting;
-  $("tv-qr-fullscreen-checkbox").checked = meta.tvQrFullscreenVisible === true;
-  $("tv-qr-fullscreen-checkbox").disabled = !connected || !canShowTvCodeSetting || meta.tvCodeVisible !== true;
   $("room-title-edit").hidden = !active || !canManageRoom();
   if (document.activeElement !== $("room-title-input")) $("room-title-input").value = meta.seriesName || "";
   $("save-room-title-button").disabled = !connected || !service || !canManageRoom();
@@ -936,16 +927,7 @@ function toggleTvTheme() {
   render();
 }
 
-function updateFullscreenUi() {
-  const isFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
-  document.body.classList.toggle("tv-fullscreen", Boolean(tvMode && isFullscreen));
-  $("tv-fullscreen-controls").hidden = !(tvMode && isFullscreen);
-  $("fullscreen-button").textContent = isFullscreen ? "Vollbild beenden" : "Vollbild";
-  // Der QR-Code bleibt im Vollbild standardmäßig ausgeblendet; die Spielleitung
-  // kann diese Anzeige in den Online-Raumeinstellungen ausdrücklich erlauben.
-  document.body.classList.remove("tv-controls-visible");
-  updateTvInvitePanel();
-}
+
 
 async function syncProfileNameToRoom() {
   if (!roomCode || !profile.name || !service || !connected) return;
@@ -1048,7 +1030,7 @@ async function initializeOnline() {
 
   onlineInitializationPromise = (async () => {
     try {
-      const connection = await connectFirebase({ viewer: tvMode });
+      const connection = await connectFirebase({ viewer: readOnlySession });
       onlineError = "";
       service = createRoomService(connection.db, connection.uid, connection.app, connection.auth);
       uid = connection.uid;
@@ -1077,7 +1059,7 @@ async function initializeOnline() {
           $("join-code-input").value = initialJoinCode;
           askJoinConfirmation(location.href);
         }
-      } else if (session.roomCode && (!initialJoinCode || restoreSavedInviteRoom)) {
+      } else if (!readOnlySession && session.roomCode && (!initialJoinCode || restoreSavedInviteRoom)) {
         const cache = loadRoomCache(session.roomCode);
         if (cache?.state) state = normalizeState(cache.state);
         if (cache?.settings) settings = { ...DEFAULT_SETTINGS, ...cache.settings };
@@ -1508,12 +1490,15 @@ async function discardPendingAction() {
 
 function renderOnlineDiagnostics() {
   const container = $("online-diagnostics-results");
-  if (!container) return;
+  const disclosure = $("online-diagnostics-disclosure");
+  if (!container || !disclosure) return;
   container.replaceChildren();
   if (!onlineDiagnostics?.length) {
+    disclosure.hidden = true;
     container.hidden = true;
     return;
   }
+  disclosure.hidden = false;
   container.hidden = false;
   const list = document.createElement("ul");
   list.className = "online-diagnostics-list";
@@ -2104,7 +2089,7 @@ function inviteText() {
 
 async function copyTvInviteLink() {
   if (!roomCode) return;
-  await copyText(inviteUrl(roomCode, true), "TV-Link kopiert. Öffne ihn im Browser des Smart-TVs.");
+  await copyText(inviteUrl(roomCode, true, true), "TV-Zuschauerlink kopiert. Öffne ihn auf dem Anzeigegerät.");
 }
 
 async function shareRoom() {
@@ -2208,50 +2193,35 @@ async function drawQrToCanvas(canvas, url, shouldDraw = () => true) {
 }
 
 function updateTvInvitePanel() {
-  const fullscreen = Boolean(document.body.classList.contains("tv-fullscreen"));
-  const visible = Boolean(tvMode && roomCode && meta.tvCodeVisible === true && (!fullscreen || meta.tvQrFullscreenVisible === true));
+  const visible = Boolean(tvMode && roomCode && tvQrVisible);
   const panel = $("tv-invite-panel");
   panel.hidden = !visible;
-  $("tv-qr-button").hidden = !visible;
   if (!visible) {
     tvQrPendingUrl = "";
     return;
   }
 
-  const code = roomCode;
-  const url = inviteUrl(code, false, true);
-  $("tv-invite-code").textContent = code;
-  $("tv-invite-status").textContent = "QR-Code zum Beitreten";
+  const url = inviteUrl(roomCode, false, true);
+  $("tv-invite-status").textContent = "QR-Code zum Zuschauen";
   const canvas = $("tv-qr-canvas");
   if (canvas.dataset.ready === "true" && canvas.dataset.qrUrl === url) return;
   if (tvQrPendingUrl === url) return;
 
   tvQrPendingUrl = url;
-  drawQrToCanvas(canvas, url, () =>
-    tvQrPendingUrl === url &&
-    tvMode &&
-    roomCode === code &&
-    meta.tvCodeVisible === true
-  ).then(drawn => {
-    if (drawn && roomCode === code && meta.tvCodeVisible === true) {
-      $("tv-invite-status").textContent = "Scannen und dem Spiel beitreten";
-    }
-  }).catch(error => {
-    console.error("TV-Einladungs-QR konnte nicht erstellt werden:", error);
-    if (roomCode === code && meta.tvCodeVisible === true) {
-      $("tv-invite-status").textContent = "QR-Code konnte nicht erstellt werden";
-    }
-  }).finally(() => {
-    if (tvQrPendingUrl === url) tvQrPendingUrl = "";
-  });
+  drawQrToCanvas(canvas, url, () => tvQrPendingUrl === url && tvMode && roomCode && tvQrVisible)
+    .then(drawn => {
+      if (drawn && roomCode && tvQrVisible) $("tv-invite-status").textContent = "Scannen, um den Spielstand anzusehen";
+    })
+    .catch(error => {
+      console.error("TV-Zuschauer-QR konnte nicht erstellt werden:", error);
+      if (roomCode && tvQrVisible) $("tv-invite-status").textContent = "QR-Code konnte nicht erstellt werden";
+    })
+    .finally(() => { if (tvQrPendingUrl === url) tvQrPendingUrl = ""; });
 }
 
 async function generateQr() {
-  if (!roomCode) return showToast("Es ist kein Online-Raum geöffnet.");
-  if (tvMode && meta.tvCodeVisible !== true) {
-    return showToast("Die Spielleitung hat den Beitrittscode für die TV-Anzeige ausgeblendet.");
-  }
-  const url = inviteUrl(roomCode, false, tvMode);
+  if (!roomCode || tvMode) return showToast("Der Einladungs-QR-Code ist nur in der normalen Raumansicht verfügbar.");
+  const url = inviteUrl(roomCode);
   showDialog("qr-dialog");
   $("qr-room-code").textContent = roomCode;
   const canvas = $("qr-canvas");
@@ -2308,9 +2278,13 @@ function askJoinConfirmation(invitation) {
   pendingJoinCode = normalized;
   pendingJoinSwitchConfirmed = false;
   pendingJoinViewer = details.viewer;
+  if (details.viewer && !readOnlySession) {
+    // Ein intern gescannter TV-Link wird in einer eigenen Zuschauer-Sitzung geöffnet.
+    location.replace(inviteUrl(normalized, false, true));
+    return;
+  }
   if (details.viewer) {
-    // Der QR-Code auf der TV-Anzeige ist ausdrücklich ein Zuschauer-Link.
-    // Normale Einladungslinks bleiben unverändert und führen zum Mitspielen.
+    // Zuschauer-Links verwenden eine getrennte, schreibgeschützte Firebase-Identität.
     profile = { name: "Zuschauer" };
     saveProfile(profile);
     $("profile-name").value = profile.name;
@@ -2443,58 +2417,10 @@ function stopScanner(close = false) {
 
 async function enterTvMode() {
   if (!roomCode) return;
-  const url = inviteUrl(roomCode, true);
+  const url = inviteUrl(roomCode, true, true);
   const opened = window.open(url, "_blank");
   if (!opened) showToast("Der Browser hat das neue Fenster blockiert. Bitte Pop-ups für diese Seite erlauben.");
   else opened.opener = null;
-}
-
-function exitTvMode() {
-  if (!tvMode) return;
-  try { wakeLock?.release(); } catch { /* ignorieren */ }
-  wakeLock = null;
-
-  const destination = new URL(location.href);
-  destination.searchParams.delete("tv");
-  destination.searchParams.delete("viewer");
-  if (roomCode) destination.searchParams.set("join", roomCode);
-  else destination.searchParams.delete("join");
-
-  if (isRoomOwner() && roomCode) {
-    session = { roomCode };
-    saveSession(session);
-    const ownName = cleanPlayerName(currentMember()?.name);
-    if (ownName) {
-      profile = { name: ownName };
-      saveProfile(profile);
-    }
-  } else if (roomCode) {
-    destination.searchParams.set("viewer", "1");
-  }
-  destination.hash = "";
-  location.replace(destination.toString());
-}
-
-async function toggleFullscreen() {
-  try {
-    const currentFullscreen = document.fullscreenElement || document.webkitFullscreenElement;
-    if (currentFullscreen) {
-      if (document.exitFullscreen) await document.exitFullscreen();
-      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-      else showToast("Vollbild kann in diesem Browser nur mit Esc beendet werden.");
-    } else if (document.documentElement.requestFullscreen) {
-      await document.documentElement.requestFullscreen();
-      try { await screen.orientation?.lock?.("landscape"); } catch { /* Nicht von allen Geräten unterstützt. */ }
-      await requestWakeLock();
-    } else if (document.documentElement.webkitRequestFullscreen) {
-      document.documentElement.webkitRequestFullscreen();
-      await requestWakeLock();
-    } else {
-      showToast("Vollbild wird von diesem Browser nicht unterstützt.");
-    }
-  } catch (error) {
-    showToast("Vollbild konnte nicht aktiviert werden. Bitte Browser-Einstellung prüfen.");
-  }
 }
 
 async function requestWakeLock() {
@@ -2666,52 +2592,10 @@ function wireEvents() {
     if (roomCode) await copyText(inviteUrl(roomCode), "Einladungslink kopiert.");
   });
   $("copy-tv-link-button").addEventListener("click", copyTvInviteLink);
-  $("tv-qr-fullscreen-checkbox").addEventListener("change", async event => {
-    const enabled = event.target.checked;
-    if (!roomCode || !service || !connected || !isRoomOwner() || meta.tvCodeVisible !== true) {
-      event.target.checked = meta.tvQrFullscreenVisible === true;
-      showToast("Nur die Spielleitung kann die QR-Anzeige im Vollbild ändern.");
-      return;
-    }
-    event.target.disabled = true;
-    try {
-      await service.setMeta(roomCode, "tvQrFullscreenVisible", enabled);
-      meta = { ...meta, tvQrFullscreenVisible: enabled };
-      render();
-      showToast(enabled ? "Der QR-Code bleibt auch im Vollbild sichtbar." : "Der QR-Code wird im Vollbild ausgeblendet.");
-    } catch (error) {
-      event.target.checked = meta.tvQrFullscreenVisible === true;
-      reportOnlineError(error);
-    } finally {
-      event.target.disabled = !connected || !isRoomOwner() || meta.tvCodeVisible !== true;
-    }
-  });
-  $("tv-code-visible-checkbox").addEventListener("change", async event => {
-    const enabled = event.target.checked;
-    if (!roomCode || !service || !connected || !isRoomOwner()) {
-      event.target.checked = meta.tvCodeVisible === true;
-      showToast("Nur die verbundene Spielleitung kann diese TV-Einstellung ändern.");
-      return;
-    }
-    event.target.disabled = true;
-    try {
-      await service.setMeta(roomCode, "tvCodeVisible", enabled);
-      meta = { ...meta, tvCodeVisible: enabled };
-      render();
-      showToast(enabled
-        ? "Beitrittscode und QR-Code werden im TV-Modus angezeigt."
-        : "Beitrittscode und QR-Code sind im TV-Modus ausgeblendet.");
-    } catch (error) {
-      event.target.checked = meta.tvCodeVisible === true;
-      reportOnlineError(error);
-    } finally {
-      event.target.disabled = !connected || !isRoomOwner();
-    }
-  });
   $("show-qr-button").addEventListener("click", generateQr);
   $("save-room-title-button").addEventListener("click", saveRoomTitle);
   $("clear-archive-button").addEventListener("click", clearArchiveAction);
-  $("tv-qr-button").addEventListener("click", generateQr);
+  $("tv-qr-button").addEventListener("click", () => { tvQrVisible = !tvQrVisible; updateTvInvitePanel(); render(); });
   $("qr-share-button").addEventListener("click", shareRoom);
   $("scan-qr-button").addEventListener("click", startScanner);
   $("close-scanner-button").addEventListener("click", () => { stopScanner(); closeDialog("scanner-dialog"); });
@@ -2740,7 +2624,7 @@ function wireEvents() {
     joinInProgress = true;
     try {
       joinConfirmationRequired = false;
-      await joinRoomByCode(code, { viewer: false });
+      await joinRoomByCode(code, { viewer: pendingJoinViewer });
     } finally {
       joinInProgress = false;
       $("confirm-join-button").disabled = false;
@@ -2773,9 +2657,6 @@ function wireEvents() {
   $("leave-room-button").addEventListener("click", leaveRoom);
   $("delete-room-button").addEventListener("click", deleteCurrentRoom);
   $("tv-mode-button").addEventListener("click", enterTvMode);
-  $("fullscreen-button").addEventListener("click", toggleFullscreen);
-  $("tv-fullscreen-controls").addEventListener("click", toggleFullscreen);
-  $("tv-exit-button").addEventListener("click", exitTvMode);
   $("tv-theme-button").addEventListener("click", toggleTvTheme);
   $("winner-new-game-button").addEventListener("click", () => { closeDialog("winner-dialog"); newGame(); });
   $("export-image-button").addEventListener("click", exportResultImage);
@@ -2789,8 +2670,6 @@ function wireEvents() {
       try { await service.updateMember(roomCode, uid, { name }); } catch (error) { reportOnlineError(error); }
     }
   });
-  document.addEventListener("fullscreenchange", updateFullscreenUi);
-  document.addEventListener("webkitfullscreenchange", updateFullscreenUi);
   document.addEventListener("visibilitychange", async () => {
     if (!tvMode || document.visibilityState !== "visible") {
       try { await wakeLock?.release(); } catch { /* ignorieren */ }
@@ -2814,7 +2693,7 @@ async function boot() {
   // A normal invitation must not silently discard the room already open on
   // this browser. Restore it first so switching rooms can be confirmed and
   // the old membership can be cleaned up correctly. TV viewers stay separate.
-  if (!tvMode && session.roomCode) {
+  if (!readOnlySession && session.roomCode) {
     const savedCode = normalizeRoomCode(session.roomCode);
     if (/^(?:[A-Z0-9]{6,12}|[A-Za-z0-9!_-]{8})$/.test(savedCode)) {
       roomCode = savedCode;
