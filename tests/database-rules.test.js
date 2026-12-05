@@ -197,9 +197,16 @@ test("the exact scoring transaction used by the app works for an owner", async (
   const db = testEnvironment.authenticatedContext("owner").database();
   const stateRef = ref(db, STATE_PATH);
   const eventId = "emulator-score-transaction";
+  const initialSnapshot = await get(stateRef);
+  assert.equal(initialSnapshot.exists(), true);
+  let updaterCalls = 0;
+  let updaterSawCurrent = false;
+  let computedState = null;
   const result = await runTransaction(stateRef, current => {
+    updaterCalls++;
+    updaterSawCurrent = Boolean(current);
     if (!current) return;
-    return applyStock(
+    computedState = applyStock(
       normalizeState(current),
       "A",
       1,
@@ -208,8 +215,12 @@ test("the exact scoring transaction used by the app works for an owner", async (
       eventId,
       200
     );
+    return computedState;
   }, { applyLocally: false });
 
+  assert.ok(updaterCalls >= 1);
+  assert.equal(updaterSawCurrent, true);
+  assert.ok(computedState);
   assert.equal(result.committed, true);
   assert.equal(result.snapshot.child("pa").val(), DEFAULT_SETTINGS.p1);
   assert.equal(result.snapshot.child("events/0/id").val(), eventId);
