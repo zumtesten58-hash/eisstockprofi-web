@@ -9,8 +9,10 @@ globalThis.localStorage = {
 };
 
 const {
+  loadProfile,
   loadTvQrMode,
   normalizeTvQrMode,
+  saveProfile,
   saveTvQrMode,
   shouldRestoreSavedInviteRoom
 } = await import("../js/storage.js");
@@ -54,4 +56,9 @@ test("TV QR mode persists locally and falls back to manual by default", () => {
   assert.equal(loadTvQrMode(), "always");
   assert.equal(saveTvQrMode("never"), true);
   assert.equal(loadTvQrMode(), "never");
+});
+
+test("the previously chosen display name remains available for a later invitation", () => {
+  saveProfile({ name: "Eisstock-Fan" });
+  assert.deepEqual(loadProfile(), { name: "Eisstock-Fan" });
 });
