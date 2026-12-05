@@ -364,6 +364,52 @@ test("only the current host can enable or disable the TV join code", async () =>
   await assertFails(set(ref(deputyDb, `${ROOM_PATH}/meta/tvCodeVisible`), true));
 });
 
+test("legacy room owner can complete the first-time bootstrap before membership exists", async () => {
+  await testEnvironment.clearDatabase();
+  await testEnvironment.withSecurityRulesDisabled(async context => {
+    await set(ref(context.database(), ROOM_PATH), {
+      createdAt: 50,
+      settings: {
+        na: "Team A", nb: "Team B", ca: "#00BFFF", cb: "#FF4500",
+        p1: 6, pn: 3, pw: 12, pe: 0.5, pe3: 1.5, r0: true, endless: false
+      },
+      state: initialState(),
+      members: {},
+      presence: {},
+      archive: {}
+    });
+  });
+
+  const ownerDb = testEnvironment.authenticatedContext("legacy-owner").database();
+  const metaPath = `${ROOM_PATH}/meta`;
+
+  // Exact order used by joinRoom(): claim owner, preserve creator, backfill defaults.
+  await assertSucceeds(set(ref(ownerDb, `${metaPath}/ownerUid`), "legacy-owner"));
+  await assertSucceeds(set(ref(ownerDb, `${metaPath}/creatorUid`), "legacy-owner"));
+  await assertSucceeds(set(ref(ownerDb, `${metaPath}/schemaVersion`), 2));
+  await assertSucceeds(set(ref(ownerDb, `${metaPath}/extendedMode`), false));
+  await assertSucceeds(set(ref(ownerDb, `${metaPath}/paused`), false));
+  await assertSucceeds(set(ref(ownerDb, `${metaPath}/seriesId`), "legacy-series"));
+  await assertSucceeds(set(ref(ownerDb, `${metaPath}/seriesName`), ""));
+  await assertSucceeds(set(ref(ownerDb, `${metaPath}/createdAt`), 50));
+
+  // The host's own member record is created only after the metadata bootstrap.
+  await assertSucceeds(set(ref(ownerDb, `${ROOM_PATH}/members/legacy-owner`), {
+    name: "Host", role: "owner", team: "", joinedAt: 200
+  }));
+  await assertSucceeds(set(ref(ownerDb, `${ROOM_PATH}/presence/legacy-owner`), {
+    connected: true, lastSeen: serverTimestamp()
+  }));
+  await assertSucceeds(set(ref(ownerDb, STATE_PATH), validStockState()));
+});
+
+test("a participant cannot create an owner membership without being the claimed host", async () => {
+  const guestDb = testEnvironment.authenticatedContext("guest-2").database();
+  await assertFails(set(ref(guestDb, `${ROOM_PATH}/members/guest-2`), {
+    name: "Gast", role: "owner", team: "", joinedAt: 200
+  }));
+});
+
 test("an ordinary deputy cannot take ownership from an active owner", async () => {
   const deputyDb = testEnvironment.authenticatedContext("deputy").database();
   await assertFails(set(ref(deputyDb, `${ROOM_PATH}/meta/ownerUid`), "deputy"));
