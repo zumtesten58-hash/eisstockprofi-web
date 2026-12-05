@@ -6,11 +6,9 @@
       "$roomCode": {
         ".read": "auth != null && ($roomCode.matches(/^[A-Z0-9]{6,12}$/) || $roomCode.matches(/^[A-Za-z0-9!_-]{8}$/)) && (!data.exists() || !data.child('meta').child('ownerUid').exists() || data.child('meta').child('ownerUid').val() === auth.uid || data.child('members').child(auth.uid).exists())",
         ".write": "auth != null && ($roomCode.matches(/^[A-Z0-9]{6,12}$/) || $roomCode.matches(/^[A-Za-z0-9!_-]{8}$/)) && ((!data.exists() && newData.child('meta').child('ownerUid').val() === auth.uid && newData.child('meta').child('creatorUid').val() === auth.uid) || (data.exists() && !newData.exists() && (data.child('meta').child('creatorUid').val() === auth.uid || (!data.child('meta').child('creatorUid').exists() && data.child('meta').child('ownerUid').val() === auth.uid))))",
-
         "createdAt": {
           ".read": "auth != null"
         },
-
         "meta": {
           ".read": "auth != null",
           "ownerUid": {
@@ -52,9 +50,12 @@
           "$other": {
             ".write": false,
             ".validate": false
+          },
+          "tvQrFullscreenVisible": {
+            ".write": "auth != null && auth.uid === root.child('rooms').child($roomCode).child('meta').child('ownerUid').val()",
+            ".validate": "newData.isBoolean()"
           }
         },
-
         "members": {
           ".read": "auth != null",
           "$uid": {
@@ -80,7 +81,6 @@
             }
           }
         },
-
         "presence": {
           ".read": "auth != null && root.child('rooms').child($roomCode).child('members').child(auth.uid).exists()",
           "$uid": {
@@ -97,7 +97,6 @@
             }
           }
         },
-
         "settings": {
           ".read": "auth != null && root.child('rooms').child($roomCode).child('members').child(auth.uid).exists()",
           ".write": "auth != null && auth.uid === root.child('rooms').child($roomCode).child('meta').child('ownerUid').val()",
@@ -139,7 +138,6 @@
             ".validate": false
           }
         },
-
         "state": {
           ".read": "auth != null && root.child('rooms').child($roomCode).child('members').child(auth.uid).exists()",
           ".write": "auth != null && root.child('rooms').child($roomCode).child('members').child(auth.uid).exists() && root.child('rooms').child($roomCode).child('meta').child('paused').val() !== true && ((root.child('rooms').child($roomCode).child('meta').child('extendedMode').val() === true && (root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'deputy' || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'referee' || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'scorer' || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'player' || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'member')) || (root.child('rooms').child($roomCode).child('meta').child('extendedMode').val() !== true && root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() !== 'viewer'))",
@@ -221,11 +219,10 @@
             ".validate": false
           }
         },
-
         "archive": {
           ".read": "auth != null && root.child('rooms').child($roomCode).child('members').child(auth.uid).exists()",
           "$gameId": {
-            ".write": "auth != null && !data.exists() && root.child('rooms').child($roomCode).child('members').child(auth.uid).exists() && root.child('rooms').child($roomCode).child('state').child('win').val() === true && root.child('rooms').child($roomCode).child('state').child('gameId').val() === $gameId && ((root.child('rooms').child($roomCode).child('meta').child('extendedMode').val() !== true && root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() !== 'viewer') || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'deputy' || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'referee' || root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() === 'scorer')",
+            ".write": "auth != null && !data.exists() && root.child('rooms').child($roomCode).child('members').child(auth.uid).exists() && root.child('rooms').child($roomCode).child('members').child(auth.uid).child('role').val() !== 'viewer' && root.child('rooms').child($roomCode).child('state').child('win').val() === true && root.child('rooms').child($roomCode).child('state').child('gameId').val() === $gameId",
             ".validate": "newData.hasChildren(['gameId', 'seriesId', 'seriesName', 'roomCode', 'startedAt', 'finishedAt', 'score', 'winner', 'teamA', 'teamB'])",
             "gameId": {
               ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 128 && newData.val() === $gameId"
@@ -269,9 +266,9 @@
             "$other": {
               ".validate": false
             }
-          }
+          },
+          ".write": "auth != null && auth.uid === root.child('rooms').child($roomCode).child('meta').child('ownerUid').val()"
         },
-
         "$other": {
           ".validate": false
         }
