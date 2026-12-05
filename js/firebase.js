@@ -1,6 +1,7 @@
 import { getApps, initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import {
   browserLocalPersistence,
+  inMemoryPersistence,
   indexedDBLocalPersistence,
   getAuth,
   onAuthStateChanged,
@@ -32,9 +33,17 @@ export async function connectFirebase({ viewer = false } = {}) {
   // blockiert, bleibt localStorage als kompatibler Fallback verfügbar.
   try {
     await setPersistence(auth, indexedDBLocalPersistence);
-  } catch (error) {
-    console.warn("IndexedDB-Login-Speicherung nicht verfügbar; verwende localStorage:", error);
-    await setPersistence(auth, browserLocalPersistence);
+  } catch (indexedDbError) {
+    console.warn("IndexedDB-Login-Speicherung nicht verfügbar; versuche localStorage:", indexedDbError);
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+    } catch (localStorageError) {
+      // Einige Privat-/Sperrmodus-Konfigurationen blockieren IndexedDB und
+      // localStorage. Der Raum bleibt trotzdem benutzbar; die anonyme UID wird
+      // in diesem Fall allerdings nicht über einen Seitenneustart hinweg behalten.
+      console.warn("Keine dauerhafte Login-Speicherung verfügbar; verwende nur den Arbeitsspeicher:", localStorageError);
+      await setPersistence(auth, inMemoryPersistence);
+    }
   }
 
   // Erst die Wiederherstellung aus browserLocalPersistence abwarten.
