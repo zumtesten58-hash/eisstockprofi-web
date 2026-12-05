@@ -40,6 +40,18 @@
         <span class="connection-extra" id="connection-extra"></span>
       </section>
 
+      <section class="pending-action-banner" id="pending-action-banner" hidden aria-live="polite">
+        <div class="pending-action-copy">
+          <strong id="pending-action-title">Nicht bestätigte Spielaktion</strong>
+          <span id="pending-action-message">Der Serverstand wird geprüft. Bis zur Klärung wird nichts erneut gesendet.</span>
+        </div>
+        <div class="pending-action-controls">
+          <button class="button button-secondary" id="pending-action-check-button" type="button">Status prüfen</button>
+          <button class="button button-primary" id="pending-action-retry-button" type="button" hidden>Sicher erneut senden</button>
+          <button class="button button-quiet" id="pending-action-dismiss-button" type="button">Verwerfen</button>
+        </div>
+      </section>
+
       <div class="print-meta" id="print-meta"></div>
 
       <section class="scoreboard" aria-label="Aktueller Spielstand">
@@ -176,6 +188,11 @@
         <strong id="online-status-title">Online-Funktionen werden gestartet …</strong>
         <span id="online-status-text">Die Anmeldung und Datenbankverbindung werden vorbereitet.</span>
         <button class="button button-quiet" id="online-retry-button" type="button" hidden>Verbindung erneut versuchen</button>
+      </div>
+      <div class="online-diagnostics">
+        <button class="button button-secondary full-width" id="online-diagnostics-button" type="button">Verbindung &amp; Rechte prüfen</button>
+        <p class="form-hint">Prüft Anmeldung, Datenbankverbindung, Raumzugriff, Mitgliedschaft sowie die tatsächlichen Lese- und Schreibrechte. Dabei wird ein temporärer Test-Raum angelegt und wieder gelöscht.</p>
+        <div id="online-diagnostics-results" class="online-diagnostics-results" hidden aria-live="polite"></div>
       </div>
       <div id="online-create-join">
         <label class="field"><span>Veranstaltung / Runde (optional)</span><input id="series-name" maxlength="40" placeholder="z. B. Freitagabend"></label>
