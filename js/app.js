@@ -40,6 +40,13 @@ let onlineStatus = "starting";
 let onlineInitializationPromise = null;
 let profile = loadProfile();
 let session = loadSession();
+// Ein noch in der URL stehender Einladungs-Code darf beim Neuladen nicht erneut
+// die Namenseingabe erzwingen, wenn genau dieser Raum bereits lokal gespeichert ist.
+const restoreSavedInviteRoom = Boolean(
+  initialJoinCode &&
+  session.roomCode &&
+  normalizeRoomCode(session.roomCode) === initialJoinCode
+);
 let roomCode = "";
 let state = loadLocalState();
 let localArchive = loadLocalArchive();
@@ -782,7 +789,7 @@ async function handleOnlineConnected() {
   // Beim Öffnen eines Einladungslinks wird erst die bewusste Namenseingabe
   // abgeschlossen. Bis dahin darf kein alter gespeicherter Raum automatisch
   // im Hintergrund wieder verbunden werden.
-  if (!tvMode && initialJoinCode && !membershipEnsuredCode && (!pendingJoinCode || joinConfirmationRequired)) return;
+  if (!tvMode && initialJoinCode && !restoreSavedInviteRoom && !membershipEnsuredCode && (!pendingJoinCode || joinConfirmationRequired)) return;
 
   if (pendingJoinCode && pendingJoinCode !== roomCode && profile.name && !joinConfirmationRequired) {
     const queuedCode = pendingJoinCode;
@@ -869,7 +876,7 @@ async function initializeOnline() {
         }
       });
 
-      if (initialJoinCode && !pendingJoinCode && !invitationPromptDismissed) {
+      if (initialJoinCode && !restoreSavedInviteRoom && !pendingJoinCode && !invitationPromptDismissed) {
         if (tvMode) {
           pendingJoinCode = initialJoinCode;
           pendingJoinSwitchConfirmed = false;
@@ -877,7 +884,7 @@ async function initializeOnline() {
           $("join-code-input").value = initialJoinCode;
           askJoinConfirmation(initialJoinCode);
         }
-      } else if (!initialJoinCode && session.roomCode) {
+      } else if (session.roomCode && (!initialJoinCode || restoreSavedInviteRoom)) {
         const cache = loadRoomCache(session.roomCode);
         if (cache?.state) state = normalizeState(cache.state);
         if (cache?.settings) settings = { ...DEFAULT_SETTINGS, ...cache.settings };
@@ -983,8 +990,10 @@ function reportOnlineError(error, { operation = "", requestedRole = "" } = {}) {
   const code = error?.code || "";
 
   if (/PERMISSION_DENIED|permission_denied/i.test(text) || /permission-denied/i.test(code)) {
-    if (requestedRole === "player" || (operation === "score" && meta.extendedMode && currentRole() === "player")) {
-      showToast("Firebase verweigert die Rolle „Spieler“ oder deren Punkteingabe. Der GitHub-Regelstand erlaubt diese Rolle bereits; wahrscheinlich müssen die aktualisierten Realtime-Database-Regeln noch auf Firebase veröffentlicht werden.");
+    if (requestedRole) {
+      showToast(`Firebase hat die Rollenänderung auf „${roleLabel(requestedRole)}“ abgelehnt. Bitte veröffentliche die aktuelle Datei firebase.database.rules.json in Realtime Database → Rules.`);
+    } else if (operation === "score" && meta.extendedMode && currentRole() === "player") {
+      showToast("Firebase hat die Punkteänderung für die Rolle „Spieler“ abgelehnt. Bitte veröffentliche die aktuelle Datei firebase.database.rules.json in Realtime Database → Rules.");
     } else {
       showToast("Firebase hat den Zugriff verweigert. Prüfe, ob die aktuellen Realtime-Database-Regeln veröffentlicht sind.");
     }
@@ -2041,7 +2050,7 @@ async function boot() {
   }
   wireEvents();
   render();
-  if (!tvMode && initialJoinCode) {
+  if (!tvMode && initialJoinCode && !restoreSavedInviteRoom) {
     $("join-code-input").value = initialJoinCode;
     askJoinConfirmation(initialJoinCode);
   }
