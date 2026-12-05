@@ -534,6 +534,14 @@ test("owner can transfer ownership with one atomic multi-location write", async 
   await assertSucceeds(set(ref(newOwnerDb, `${ROOM_PATH}/meta/tvCodeVisible`), true));
 });
 
+test("current owner cannot assign an additional owner without an atomic ownership transfer", async () => {
+  const ownerDb = testEnvironment.authenticatedContext("owner").database();
+  await assertFails(set(ref(ownerDb, `${ROOM_PATH}/members/player/role`), "owner"));
+  const saved = await get(ref(ownerDb, ROOM_PATH));
+  assert.equal(saved.child("meta/ownerUid").val(), "owner");
+  assert.equal(saved.child("members/player/role").val(), "player");
+});
+
 test("denied ownership transfer cannot partially change owner roles", async () => {
   const deputyDb = testEnvironment.authenticatedContext("deputy").database();
   await assertFails(update(ref(deputyDb, ROOM_PATH), {
