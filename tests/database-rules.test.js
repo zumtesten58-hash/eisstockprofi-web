@@ -741,3 +741,67 @@ test("only the explicit diagnostic probe branch accepts temporary state markers"
     watcher.stop();
   }
 });
+
+
+test("extended-mode normal player can start a new game", async () => {
+  const db = testEnvironment.authenticatedContext("player").database();
+  const next = {
+    ...initialState(),
+    gameId: "game-next",
+    startedAt: 300,
+    updatedAt: 300,
+    events: [{
+      id: "new-game-by-player",
+      type: "new-game",
+      gameId: "game-next",
+      player: "Player",
+      at: 300,
+      previousGameId: "game-1",
+      score: { ga: 0, pa: 0, gb: 0, pb: 0, win: false }
+    }]
+  };
+  await assertSucceeds(set(ref(db, STATE_PATH), next));
+});
+
+test("extended-mode normal player can archive a completed game", async () => {
+  await testEnvironment.withSecurityRulesDisabled(async context => {
+    await update(ref(context.database(), STATE_PATH), { win: true, ga: 3 });
+  });
+  const item = {
+    gameId: "game-1",
+    seriesId: "series-1",
+    seriesName: "Test",
+    roomCode: ROOM_CODE,
+    startedAt: 100,
+    finishedAt: 200,
+    score: { ga: 3, gb: 0 },
+    winner: "A",
+    teamA: "Team A",
+    teamB: "Team B"
+  };
+  const archiveRef = ref(testEnvironment.authenticatedContext("player").database(), `${ROOM_PATH}/archive/game-1`);
+  await assertSucceeds(set(archiveRef, item));
+  await assertFails(remove(ref(testEnvironment.authenticatedContext("viewer").database(), `${ROOM_PATH}/archive`)));
+});
+
+test("room owner can clear the archive but ordinary members cannot", async () => {
+  await testEnvironment.withSecurityRulesDisabled(async context => {
+    await set(ref(context.database(), `${ROOM_PATH}/archive/old-game`), { gameId: "old-game" });
+  });
+  const ownerDb = testEnvironment.authenticatedContext("owner").database();
+  await assertSucceeds(remove(ref(ownerDb, `${ROOM_PATH}/archive`)));
+  await testEnvironment.withSecurityRulesDisabled(async context => {
+    await set(ref(context.database(), `${ROOM_PATH}/archive/old-game`), { gameId: "old-game" });
+  });
+  const playerDb = testEnvironment.authenticatedContext("player").database();
+  await assertFails(remove(ref(playerDb, `${ROOM_PATH}/archive`)));
+});
+
+test("room owner can rename the room and configure the TV fullscreen QR", async () => {
+  const ownerDb = testEnvironment.authenticatedContext("owner").database();
+  await assertSucceeds(set(ref(ownerDb, `${ROOM_PATH}/meta/seriesName`), "Freitagsrunde"));
+  await assertSucceeds(set(ref(ownerDb, `${ROOM_PATH}/meta/tvQrFullscreenVisible`), true));
+  const memberDb = testEnvironment.authenticatedContext("player").database();
+  await assertFails(set(ref(memberDb, `${ROOM_PATH}/meta/seriesName`), "Nicht erlaubt"));
+  await assertFails(set(ref(memberDb, `${ROOM_PATH}/meta/tvQrFullscreenVisible`), false));
+});
