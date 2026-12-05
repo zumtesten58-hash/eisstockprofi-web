@@ -10,6 +10,7 @@ import {
   update
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
 import { createInitialState, normalizeState } from "./scoring.js";
+import { annotateFirebaseOperation } from "./errors.js";
 
 const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const ROOM_CODE_LENGTH = 10;
@@ -45,6 +46,14 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
   const stateRef = code => ref(db, `${path(code)}/state`);
   const settingsRef = code => ref(db, `${path(code)}/settings`);
 
+  async function runOperation(operation, targetPath, action) {
+    try {
+      return await action();
+    } catch (error) {
+      throw annotateFirebaseOperation(error, operation, targetPath);
+    }
+  }
+
   async function createRoom({ name, settings, seriesName = "", initialState = createInitialState() }) {
     const cleanName = cleanPlayerName(name);
     if (!cleanName) throw new Error("Ein Anzeigename ist erforderlich. Bitte gib einen Namen oder Spitznamen ein.");
@@ -71,7 +80,9 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
         presence: {},
         archive: {}
       };
-      const result = await runTransaction(roomRef(code), current => current === null ? payload : undefined, { applyLocally: false });
+      const result = await runOperation("Online-Raum erstellen", path(code), () =>
+        runTransaction(roomRef(code), current => current === null ? payload : undefined, { applyLocally: false })
+      );
       if (result.committed) return code;
     }
     throw new Error("Es konnte kein freier Raumcode erzeugt werden. Bitte erneut versuchen.");
@@ -82,9 +93,9 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     // Der große Spielverlauf und das Archiv werden beim normalen Beitritt
     // nicht zusätzlich heruntergeladen.
     const [metaSnapshot, membersSnapshot, legacyCreatedAtSnapshot] = await Promise.all([
-      get(ref(db, `${path(code)}/meta`)),
-      get(ref(db, `${path(code)}/members`)),
-      get(ref(db, `${path(code)}/createdAt`))
+      runOperation("Raum-Metadaten lesen", `${path(code)}/meta`, () => get(ref(db, `${path(code)}/meta`))),
+      runOperation("Teilnehmerliste lesen", `${path(code)}/members`, () => get(ref(db, `${path(code)}/members`))),
+      runOperation("Legacy-Zeitstempel lesen", `${path(code)}/createdAt`, () => get(ref(db, `${path(code)}/createdAt`)))
     ]);
 
     let legacyRoom = null;
@@ -92,7 +103,7 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
       // Alte V3-Räume können noch einen Root-Zeitstempel besitzen, aber keine
       // aktuellen Meta-/Mitgliederdaten. Nur für diese Legacy-Fälle wird das
       // vollständige alte Schema gelesen.
-      const legacySnapshot = await get(roomRef(code));
+      const legacySnapshot = await runOperation("Legacy-Raum lesen", path(code), () => get(roomRef(code)));
       if (!legacySnapshot.exists()) return null;
       legacyRoom = legacySnapshot.val() || {};
     }
@@ -117,7 +128,9 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     // Der erste Benutzer der neuen Version übernimmt einmalig die technische Spielleitung.
     if (!roomMeta.ownerUid && !viewer) {
       const ownerUidRef = ref(db, `${path(code)}/meta/ownerUid`);
-      const ownerTransaction = await runTransaction(ownerUidRef, current => current || uid, { applyLocally: false });
+      const ownerTransaction = await runOperation("Legacy-Spieler als Spielleitung übernehmen", `${path(code)}/meta/ownerUid`, () =>
+        runTransaction(ownerUidRef, current => current || uid, { applyLocally: false })
+      );
       const claimedOwnerUid = ownerTransaction.snapshot.val();
       if (claimedOwnerUid === uid) {
         const defaults = {
@@ -131,7 +144,9 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
         };
         await Promise.all(Object.entries(defaults).map(([key, value]) => {
           const child = ref(db, `${path(code)}/meta/${key}`);
-          return runTransaction(child, current => current === null ? value : current, { applyLocally: false });
+          return runOperation("Legacy-Raum-Metadaten ergänzen", `${path(code)}/meta/${key}`, () =>
+            runTransaction(child, current => current === null ? value : current, { applyLocally: false })
+          );
         }));
       }
       roomMeta = { ...roomMeta, ownerUid: claimedOwnerUid };
@@ -143,7 +158,9 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     if (!roomMeta.creatorUid && roomMeta.ownerUid === uid) {
       const creatorRef = ref(db, `${path(code)}/meta/creatorUid`);
       try {
-        const creatorTransaction = await runTransaction(creatorRef, current => current || uid, { applyLocally: false });
+        const creatorTransaction = await runOperation("Ursprünglichen Raumersteller speichern", `${path(code)}/meta/creatorUid`, () =>
+          runTransaction(creatorRef, current => current || uid, { applyLocally: false })
+        );
         roomMeta = { ...roomMeta, creatorUid: creatorTransaction.snapshot.val() || uid };
         roomData.meta = roomMeta;
       } catch (error) {
@@ -157,20 +174,24 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     if (!cleanName) throw new Error("Ein Anzeigename ist erforderlich. Bitte gib einen Namen oder Spitznamen ein.");
 
     const ownMemberRef = memberRef(code);
-    const ownMemberSnapshot = await get(ownMemberRef);
+    const ownMemberSnapshot = await runOperation("Eigene Mitgliedschaft prüfen", `${path(code)}/members/{eigene UID}`, () => get(ownMemberRef));
     if (ownMemberSnapshot.exists()) {
       // Bei einer Rückkehr nur den Anzeigenamen aktualisieren. Ein vollständiger
       // Schreibvorgang des ganzen Mitgliedsdatensatzes kann durch alte oder
       // zusätzliche Felder in älteren Räumen unnötig an Firebase-Regeln scheitern.
-      await set(ref(db, `${path(code)}/members/${uid}/name`), cleanName);
+      await runOperation("Eigenen Anzeigenamen aktualisieren", `${path(code)}/members/${uid}/name`, () =>
+        set(ref(db, `${path(code)}/members/${uid}/name`), cleanName)
+      );
       return roomData;
     }
 
     const defaultRole = viewer ? "viewer" : (roomMeta.extendedMode ? "player" : (roomMeta.ownerUid === uid ? "owner" : "member"));
-    const memberTransaction = await runTransaction(ownMemberRef, current => {
-      if (current) return current;
-      return { name: cleanName, role: defaultRole, team: "", joinedAt: Date.now() };
-    }, { applyLocally: false });
+    const memberTransaction = await runOperation("Raum-Mitgliedschaft anlegen", `${path(code)}/members/${uid}`, () =>
+      runTransaction(ownMemberRef, current => {
+        if (current) return current;
+        return { name: cleanName, role: defaultRole, team: "", joinedAt: Date.now() };
+      }, { applyLocally: false })
+    );
 
     if (!memberTransaction.committed) throw new Error("Der Beitritt konnte nicht gespeichert werden.");
     // Falls ein zweiter Tab denselben Benutzer exakt gleichzeitig hinzugefügt
@@ -192,7 +213,7 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     };
     const listen = (child, callback) => {
       removers.push(onValue(ref(db, `${path(code)}/${child}`), snapshot => callback(snapshot.val(), snapshot), error => {
-        handlers.onError?.(error);
+        handlers.onError?.(annotateFirebaseOperation(error, `Live-Daten lesen (${child})`, `${path(code)}/${child}`));
       }));
     };
     listen("meta", (value, snapshot) => {
@@ -221,11 +242,17 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
   async function setPresence(code, connected) {
     const target = presenceRef(code);
     if (connected) {
-      await onDisconnect(target).set({ connected: false, lastSeen: serverTimestamp() });
-      await set(target, { connected: true, lastSeen: serverTimestamp() });
+      await runOperation("Automatische Präsenz bei Verbindungsabbruch registrieren", `${path(code)}/presence/{eigene UID}`, () =>
+        onDisconnect(target).set({ connected: false, lastSeen: serverTimestamp() })
+      );
+      await runOperation("Online-Status speichern", `${path(code)}/presence/{eigene UID}`, () =>
+        set(target, { connected: true, lastSeen: serverTimestamp() })
+      );
     } else {
       // Mitgliedschaft bleibt bewusst bestehen. Nur der Präsenzstatus ändert sich.
-      await set(target, { connected: false, lastSeen: serverTimestamp() });
+      await runOperation("Offline-Status speichern", `${path(code)}/presence/{eigene UID}`, () =>
+        set(target, { connected: false, lastSeen: serverTimestamp() })
+      );
     }
   }
 
@@ -233,12 +260,12 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     const targetPresence = presenceRef(code);
     try { await onDisconnect(targetPresence).cancel(); } catch { /* Verbindung kann bereits weg sein. */ }
     try { await remove(targetPresence); } catch { /* Präsenz kann bereits abgelaufen sein. */ }
-    await remove(memberRef(code));
+    await runOperation("Eigene Mitgliedschaft verlassen", `${path(code)}/members/{eigene UID}`, () => remove(memberRef(code)));
   }
 
   async function removeMember(code, memberUid) {
-    await remove(memberRef(code, memberUid));
-    await remove(presenceRef(code, memberUid));
+    await runOperation("Teilnehmer entfernen", `${path(code)}/members/{UID}`, () => remove(memberRef(code, memberUid)));
+    await runOperation("Teilnehmer-Präsenz entfernen", `${path(code)}/presence/{UID}`, () => remove(presenceRef(code, memberUid)));
   }
 
   async function updateMember(code, memberUid, values) {
@@ -250,10 +277,14 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     // eine eigene, eng begrenzte Firebase-Schreibregel; Profilfelder bleiben
     // von dieser Berechtigung unberührt.
     if (typeof values.role === "string") {
-      await set(ref(db, `${path(code)}/members/${memberUid}/role`), values.role);
+      await runOperation("Teilnehmerrolle ändern", `${path(code)}/members/{UID}/role`, () =>
+        set(ref(db, `${path(code)}/members/${memberUid}/role`), values.role)
+      );
     }
     if (Object.keys(patch).length) {
-      await update(memberRef(code, memberUid), patch);
+      await runOperation("Teilnehmerprofil aktualisieren", `${path(code)}/members/{UID}`, () =>
+        update(memberRef(code, memberUid), patch)
+      );
     }
   }
 
@@ -264,9 +295,9 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
 
     const ownerRef = ref(db, `${path(code)}/meta/ownerUid`);
     const [ownerSnapshot, currentMemberSnapshot, newMemberSnapshot] = await Promise.all([
-      get(ownerRef),
-      get(memberRef(code, currentOwnerUid)),
-      get(memberRef(code, newOwnerUid))
+      runOperation("Aktuelle Spielleitung lesen", `${path(code)}/meta/ownerUid`, () => get(ownerRef)),
+      runOperation("Bisherige Spielleitung lesen", `${path(code)}/members/{bisherige UID}`, () => get(memberRef(code, currentOwnerUid))),
+      runOperation("Neue Spielleitung lesen", `${path(code)}/members/{neue UID}`, () => get(memberRef(code, newOwnerUid)))
     ]);
     if (ownerSnapshot.val() !== currentOwnerUid || !currentMemberSnapshot.exists() || !newMemberSnapshot.exists()) {
       throw new Error("Die Spielleitung oder der ausgewählte Teilnehmer hat sich zwischenzeitlich geändert.");
@@ -278,17 +309,23 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     // Zuerst wird der neue Owner als Rolle eingetragen, solange der bisherige
     // Owner noch die Berechtigung besitzt. Danach wechselt der Owner-Zeiger.
     // Erst ganz zum Schluss wird der bisherige Owner zum Stellvertreter.
-    await update(memberRef(code, newOwnerUid), { role: "owner" });
+    await runOperation("Neue Spielleitung vorbereiten", `${path(code)}/members/{neue UID}/role`, () =>
+      update(memberRef(code, newOwnerUid), { role: "owner" })
+    );
     try {
-      await set(ownerRef, newOwnerUid);
-      await update(memberRef(code, currentOwnerUid), { role: "deputy" });
+      await runOperation("Spielleitungs-UID übertragen", `${path(code)}/meta/ownerUid`, () => set(ownerRef, newOwnerUid));
+      await runOperation("Bisherige Spielleitung zum Stellvertreter machen", `${path(code)}/members/{bisherige UID}/role`, () =>
+        update(memberRef(code, currentOwnerUid), { role: "deputy" })
+      );
     } catch (error) {
       const latestOwner = await get(ownerRef).catch(() => null);
       if (latestOwner?.val() === newOwnerUid) {
         // Der Owner-Wechsel ist bereits auf dem Server. Ein kurzzeitiger
         // Verbindungsfehler beim Herabstufen wird noch einmal versucht.
         try {
-          await update(memberRef(code, currentOwnerUid), { role: "deputy" });
+          await runOperation("Bisherige Spielleitung zum Stellvertreter machen", `${path(code)}/members/{bisherige UID}/role`, () =>
+            update(memberRef(code, currentOwnerUid), { role: "deputy" })
+          );
           return;
         } catch (retryError) {
           throw new Error("Die Spielleitung wurde übertragen, aber die frühere Spielleitung konnte noch nicht als Stellvertreter gespeichert werden. Bitte Teilnehmerrollen erneut öffnen.");
@@ -298,9 +335,13 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
       // Solange der Owner-Zeiger unverändert ist, kann der aktuelle Owner
       // einen bereits vorbereiteten Rollenwechsel sicher zurücknehmen.
       try {
-        await update(memberRef(code, newOwnerUid), { role: previousNewRole });
+        await runOperation("Vorbereitete Spielleiterrolle zurücksetzen", `${path(code)}/members/{neue UID}/role`, () =>
+          update(memberRef(code, newOwnerUid), { role: previousNewRole })
+        );
         if (previousCurrentRole !== "owner") {
-          await update(memberRef(code, currentOwnerUid), { role: previousCurrentRole });
+          await runOperation("Bisherige Spielleiterrolle wiederherstellen", `${path(code)}/members/{bisherige UID}/role`, () =>
+            update(memberRef(code, currentOwnerUid), { role: previousCurrentRole })
+          );
         }
       } catch (rollbackError) {
         console.error("Rücknahme einer unvollständigen Spielleitungsübertragung fehlgeschlagen:", rollbackError);
@@ -310,31 +351,45 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
   }
 
   async function setMeta(code, key, value) {
-    await set(ref(db, `${path(code)}/meta/${key}`), value);
+    await runOperation("Raum-Metadaten aktualisieren", `${path(code)}/meta/${key}`, () =>
+      set(ref(db, `${path(code)}/meta/${key}`), value)
+    );
   }
 
   async function readSettings(code) {
-    const snapshot = await get(settingsRef(code));
+    const snapshot = await runOperation("Spieleinstellungen lesen", `${path(code)}/settings`, () => get(settingsRef(code)));
     return snapshot.exists() ? snapshot.val() : null;
   }
 
   async function updateSettings(code, settings) {
-    const transaction = await runTransaction(settingsRef(code), current => ({ ...(current || {}), ...settings }), { applyLocally: false });
-    if (!transaction.committed) throw new Error("Die Einstellungen konnten nicht gespeichert werden.");
+    const transaction = await runOperation("Spieleinstellungen speichern", `${path(code)}/settings`, () =>
+      runTransaction(settingsRef(code), current => ({ ...(current || {}), ...settings }), { applyLocally: false })
+    );
+    if (!transaction.committed) {
+      throw annotateFirebaseOperation(new Error("Die Spieleinstellungen wurden nicht übernommen."), "Spieleinstellungen speichern", `${path(code)}/settings`);
+    }
   }
 
   async function transactState(code, updater) {
     let updateError = null;
-    const transaction = await runTransaction(stateRef(code), current => {
-      if (!current) return;
-      try {
-        return updater(normalizeState(current));
-      } catch (error) {
-        updateError = error;
-        return;
-      }
-    }, { applyLocally: false });
-    if (!transaction.committed) throw updateError || new Error("Der Spielstand wurde zwischenzeitlich geändert oder die Änderung wurde abgelehnt.");
+    const transaction = await runOperation("Spielstand speichern", `${path(code)}/state`, () =>
+      runTransaction(stateRef(code), current => {
+        if (!current) return;
+        try {
+          return updater(normalizeState(current));
+        } catch (error) {
+          updateError = error;
+          return;
+        }
+      }, { applyLocally: false })
+    );
+    if (!transaction.committed) {
+      throw updateError || annotateFirebaseOperation(
+        new Error("Firebase hat die Spielstand-Transaktion nicht übernommen."),
+        "Spielstand speichern",
+        `${path(code)}/state`
+      );
+    }
     return normalizeState(transaction.snapshot.val());
   }
 
@@ -355,15 +410,17 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
       teamB: settings?.nb || "Team B"
       // Teilnehmernamen werden nicht zusätzlich im Archiv dupliziert.
     };
-    await runTransaction(archiveItemRef, current => current === null ? item : undefined, { applyLocally: false });
+    await runOperation("Abgeschlossenes Spiel archivieren", `${path(code)}/archive/{Spiel-ID}`, () =>
+      runTransaction(archiveItemRef, current => current === null ? item : undefined, { applyLocally: false })
+    );
   }
 
   async function deleteRoom(code) {
     // Für die Löschberechtigung reicht der Metadaten-Knoten; das Archiv muss
     // dafür nicht vollständig vom Server übertragen werden.
     const [metaSnapshot, stateSnapshot] = await Promise.all([
-      get(ref(db, `${path(code)}/meta`)),
-      get(stateRef(code))
+      runOperation("Raum-Metadaten vor dem Löschen lesen", `${path(code)}/meta`, () => get(ref(db, `${path(code)}/meta`))),
+      runOperation("Spielstand vor dem Löschen lesen", `${path(code)}/state`, () => get(stateRef(code)))
     ]);
     if (!metaSnapshot.exists() && !stateSnapshot.exists()) return;
     const roomMeta = metaSnapshot.val() || {};
@@ -371,7 +428,7 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
 
     // Creator deletion stays a direct Realtime Database operation.
     if (creatorUid === uid) {
-      await remove(roomRef(code));
+      await runOperation("Online-Raum löschen", path(code), () => remove(roomRef(code)));
       return;
     }
 
