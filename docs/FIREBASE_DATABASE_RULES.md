@@ -31,7 +31,8 @@ Danach verwendet Firebase denselben Regelstand, der im Repository liegt und in C
 - Pausierte Räume sperren Punkteänderungen.
 - Einstellungen bleiben der Spielleitung vorbehalten.
 - Archiv-Einträge sind nur für berechtigte Teilnehmer eines beendeten Spiels möglich.
-- Bekannte Ereignisfelder werden typ- und längenbegrenzt. Neue optionale Ereignis-Metadaten dürfen ergänzt werden, ohne jedes Mal die Regeln zu ändern. Die bestehende Berechtigungs- und Punkteprüfung wird dadurch nicht aufgehoben.
+- Die eigentlichen Spielstandfelder werden auf Typen und vernünftige Wertebereiche geprüft. Ereignis-Metadaten bleiben bewusst flexibel, damit neue optionale Felder keine gültigen Punktebuchungen blockieren.
+- Die Regeln spielen keine Ereignisse serverseitig nach und sind kein Schutz vor absichtlicher Spielstandsmanipulation durch einen modifizierten Client. Sie sichern Raumzugang, Mitgliedschaft, Rollen, Zuschauer-Sperre und Pausenstatus.
 
 ## Wartungsregel
 
