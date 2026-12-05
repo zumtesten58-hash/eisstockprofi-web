@@ -159,7 +159,7 @@
             ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 19"
           },
           "history": {
-            ".validate": "newData.hasChildren() && newData.numChildren() <= 20",
+            ".validate": "newData.hasChildren()",
             "$historyIndex": {
               ".validate": "$historyIndex.matches(/^(0|[1-9]|1[0-9])$/) && newData.hasChildren(['ga', 'pa', 'gb', 'pb', 'win'])",
               "ga": {
@@ -186,7 +186,7 @@
             }
           },
           "events": {
-            ".validate": "newData.numChildren() <= 200",
+            ".validate": true,
             "$eventIndex": {
               ".validate": "$eventIndex.matches(/^(0|[1-9][0-9]?|1[0-9]{2})$/)",
               "$other": {
