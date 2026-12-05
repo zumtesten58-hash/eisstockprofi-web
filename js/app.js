@@ -457,7 +457,6 @@ function render() {
     : (onlineError ? "Firebase nicht verfügbar" : (service && connected ? "Firebase verbunden · Online-Raum bereit" : (service ? "Firebase wird verbunden …" : "Lokaler Spielstand")));
   $("connection-extra").textContent = roomCode ? `${Object.keys(members).length} Teilnehmer` : "";
 
-  const scoreAllowed = canScore();
   document.querySelectorAll(".stock-button").forEach(button => {
     button.disabled = !canScoreTeam(button.dataset.team);
   });
