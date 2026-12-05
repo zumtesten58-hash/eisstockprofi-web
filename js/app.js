@@ -823,6 +823,15 @@ async function handleOnlineConnected() {
   const remoteOwnerUid = remoteRoom.meta?.ownerUid;
   const previousOwner = remoteOwnerUid ? remoteRoom.members?.[remoteOwnerUid] : null;
   const currentMemberBeforeJoin = remoteRoom.members?.[uid];
+
+  // Falls iOS/Web-App-Speicher den lokalen Profilnamen verloren hat, den Namen
+  // des bereits angemeldeten Firebase-Mitglieds wiederherstellen. Die UID ist
+  // dabei der Schlüssel; andere Teilnehmernamen werden niemals übernommen.
+  if (!profile.name && currentMemberBeforeJoin?.name) {
+    profile = { name: cleanPlayerName(currentMemberBeforeJoin.name) };
+    if (profile.name) saveProfile(profile);
+  }
+
   const sameLocalOwnerProfile = previousOwner?.name && currentMemberBeforeJoin?.name === previousOwner.name;
   if (!ownerIdentityMismatchNotified && cachedOwnerUid && cachedOwnerUid === remoteOwnerUid && remoteOwnerUid !== uid && previousOwner?.role === "owner" && (!currentMemberBeforeJoin || sameLocalOwnerProfile)) {
     ownerIdentityMismatchNotified = true;
