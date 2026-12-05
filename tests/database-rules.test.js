@@ -680,3 +680,64 @@ test("an ordinary deputy cannot take ownership from an active owner", async () =
   const deputyDb = testEnvironment.authenticatedContext("deputy").database();
   await assertFails(set(ref(deputyDb, `${ROOM_PATH}/meta/ownerUid`), "deputy"));
 });
+
+
+test("extended-mode referee can submit a stock using the same scoring function as the app", async () => {
+  const db = testEnvironment.authenticatedContext("referee").database();
+  const stateRef = ref(db, STATE_PATH);
+  const watcher = subscribeWithInitialValue(stateRef);
+  const initial = await watcher.initial;
+  try {
+    const next = applyStock(
+      normalizeState(initial.val()),
+      "A",
+      1,
+      { ...DEFAULT_SETTINGS },
+      { uid: "referee", name: "Referee" },
+      "referee-score-event",
+      300
+    );
+    const result = await runTransaction(stateRef, current =>
+      current ? applyStock(
+        normalizeState(current),
+        "A",
+        1,
+        { ...DEFAULT_SETTINGS },
+        { uid: "referee", name: "Referee" },
+        "referee-score-event",
+        300
+      ) : undefined,
+    { applyLocally: false });
+    assert.equal(result.committed, true);
+    assert.equal(result.snapshot.child("pa").val(), next.pa);
+    assert.equal(result.snapshot.child("events/0/id").val(), "referee-score-event");
+  } finally {
+    watcher.stop();
+  }
+});
+
+test("authenticated nonmembers may inspect join metadata but cannot read private room data", async () => {
+  const guestDb = testEnvironment.authenticatedContext("not-a-member").database();
+  await assertSucceeds(get(ref(guestDb, `${ROOM_PATH}/meta`)));
+  await assertSucceeds(get(ref(guestDb, `${ROOM_PATH}/members`)));
+  await assertSucceeds(get(ref(guestDb, `${ROOM_PATH}/createdAt`)));
+  await assertFails(get(ref(guestDb, ROOM_PATH)));
+  await assertFails(get(ref(guestDb, `${ROOM_PATH}/settings`)));
+  await assertFails(get(ref(guestDb, STATE_PATH)));
+  await assertFails(get(ref(guestDb, `${ROOM_PATH}/archive`)));
+});
+
+test("only the explicit diagnostic probe branch accepts temporary state markers", async () => {
+  const db = testEnvironment.authenticatedContext("referee").database();
+  const stateRef = ref(db, STATE_PATH);
+  const watcher = subscribeWithInitialValue(stateRef);
+  await watcher.initial;
+  const marker = ref(db, `${STATE_PATH}/diagnosticProbe/referee/0123456789abcdef0123456789abcdef`);
+  try {
+    await assertSucceeds(set(marker, "diagnostic-probe-token"));
+    await assertSucceeds(remove(marker));
+    await assertFails(set(ref(db, `${STATE_PATH}/unexpectedExtraField`), "not-allowed"));
+  } finally {
+    watcher.stop();
+  }
+});
