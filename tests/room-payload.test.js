@@ -16,7 +16,7 @@ test("room settings are limited to Firebase rule fields", () => {
 test("invalid locally stored settings fall back to valid defaults", () => {
   const settings = normalizeRoomSettings({
     ...DEFAULT_SETTINGS,
-    na: "<script>",
+    na: "  ",
     ca: "red",
     p1: 0,
     pn: 3.5,
