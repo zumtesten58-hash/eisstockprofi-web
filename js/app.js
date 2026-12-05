@@ -82,6 +82,7 @@ let pendingJoinCode = "";
 let pendingJoinSwitchConfirmed = false;
 let joinConfirmationRequired = false;
 let joinInProgress = false;
+let sharedWriteInProgress = false;
 let invitationPromptDismissed = false;
 
 function hideToast() {
@@ -406,11 +407,11 @@ function render() {
 
   const scoreAllowed = canScore();
   document.querySelectorAll(".stock-button").forEach(button => {
-    button.disabled = !canScoreTeam(button.dataset.team);
+    button.disabled = sharedWriteInProgress || !canScoreTeam(button.dataset.team);
   });
-  $("undo-button").disabled = !canCorrect() || state.hIdx <= 0;
-  $("redo-button").disabled = !canCorrect() || state.hIdx >= state.history.length - 1;
-  $("new-game-button").disabled = !canReset();
+  $("undo-button").disabled = sharedWriteInProgress || !canCorrect() || state.hIdx <= 0;
+  $("redo-button").disabled = sharedWriteInProgress || !canCorrect() || state.hIdx >= state.history.length - 1;
+  $("new-game-button").disabled = sharedWriteInProgress || !canReset();
   $("score-controls").hidden = tvMode && !(scoreAllowed || currentRole() === "player");
   $("history-controls").hidden = tvMode && !canCorrect();
   $("event-panel").hidden = tvMode;
@@ -1325,12 +1326,18 @@ async function resetSettings() {
 }
 
 async function addStock(team, count) {
+  if (sharedWriteInProgress) {
+    showToast("Die letzte Spielaktion wird noch mit Firebase synchronisiert. Bitte nicht doppelt eintragen.");
+    return;
+  }
   if (!canScoreTeam(team)) {
     showToast(tvMode
       ? "Die TV-Anzeige ist schreibgeschützt."
       : (meta.paused ? "Die Punkteingabe wurde von der Spielleitung pausiert." : "Punkteingaben sind derzeit nicht freigegeben."));
     return;
   }
+  sharedWriteInProgress = true;
+  render();
   if ("vibrate" in navigator) navigator.vibrate(35);
   const eventId = crypto.randomUUID();
   const timestamp = Date.now();
@@ -1344,14 +1351,22 @@ async function addStock(team, count) {
       state = applyStock(state, team, count, settings, actor, eventId, timestamp);
       saveLocalState(state);
     }
-    render();
   } catch (error) {
     reportOnlineError(error, { operation: "score" });
+  } finally {
+    sharedWriteInProgress = false;
+    render();
   }
 }
 
 async function historyStep(direction) {
+  if (sharedWriteInProgress) {
+    showToast("Die letzte Spielaktion wird noch synchronisiert. Bitte warte auf die Bestätigung.");
+    return;
+  }
   if (!canCorrect()) return showToast("Du hast keine Berechtigung für Korrekturen.");
+  sharedWriteInProgress = true;
+  render();
   const eventId = crypto.randomUUID();
   const timestamp = Date.now();
   const actor = { uid, name: profile.name || currentMember()?.name || "Lokal" };
@@ -1364,28 +1379,36 @@ async function historyStep(direction) {
       state = next;
       saveLocalState(state);
     }
-    render();
   } catch (error) {
-    reportOnlineError(error);
+    reportOnlineError(error, { operation: "Spielkorrektur speichern" });
+  } finally {
+    sharedWriteInProgress = false;
+    render();
   }
 }
 
 async function newGame() {
-  if (!canReset()) return showToast("Du darfst kein neues Spiel starten.");
-  const hasScore = state.ga || state.gb || state.pa || state.pb;
-  if (hasScore && !state.win) {
-    const confirmed = await askActionDialog({
-      title: "Neues Spiel starten?",
-      message: "Der aktuelle Spielstand wird zurückgesetzt. Der bisherige Punktestand geht dabei verloren; abgeschlossene Spiele bleiben im Archiv.",
-      confirmLabel: "Neues Spiel starten"
-    });
-    if (!confirmed) return;
+  if (sharedWriteInProgress) {
+    showToast("Die letzte Spielaktion wird noch synchronisiert. Bitte warte, bevor du ein neues Spiel startest.");
+    return;
   }
-  const eventId = crypto.randomUUID();
-  const newGameId = crypto.randomUUID();
-  const timestamp = Date.now();
-  const actor = { uid, name: profile.name || currentMember()?.name || "Lokal" };
+  if (!canReset()) return showToast("Du darfst kein neues Spiel starten.");
+  sharedWriteInProgress = true;
+  render();
   try {
+    const hasScore = state.ga || state.gb || state.pa || state.pb;
+    if (hasScore && !state.win) {
+      const confirmed = await askActionDialog({
+        title: "Neues Spiel starten?",
+        message: "Der aktuelle Spielstand wird zurückgesetzt. Der bisherige Punktestand geht dabei verloren; abgeschlossene Spiele bleiben im Archiv.",
+        confirmLabel: "Neues Spiel starten"
+      });
+      if (!confirmed) return;
+    }
+    const eventId = crypto.randomUUID();
+    const newGameId = crypto.randomUUID();
+    const timestamp = Date.now();
+    const actor = { uid, name: profile.name || currentMember()?.name || "Lokal" };
     if (roomCode) {
       if (state.win) await service.archiveFinishedGame(roomCode, state, meta, settings, members);
       state = await service.transactState(roomCode, current => resetState(current, actor, eventId, newGameId, timestamp, settings));
@@ -1395,9 +1418,11 @@ async function newGame() {
     }
     lastWinnerDialogGameId = "";
     closeDialog("winner-dialog");
-    render();
   } catch (error) {
-    reportOnlineError(error);
+    reportOnlineError(error, { operation: "Neues Spiel speichern" });
+  } finally {
+    sharedWriteInProgress = false;
+    render();
   }
 }
 
