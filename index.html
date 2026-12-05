@@ -244,6 +244,16 @@
         <span>Nur die aktuelle Spielleitung kann den Modus aktivieren. Rollenänderungen gelten sofort für alle Geräte.</span>
       </div>
       <div id="advanced-controls" hidden>
+        <div class="tv-display-settings">
+          <label class="field"><span>QR-Code in der TV-Ansicht</span>
+            <select id="tv-qr-display-mode">
+              <option value="manual">Manuell über die TV-Schaltfläche</option>
+              <option value="always">Dauerhaft anzeigen</option>
+              <option value="never">Nie anzeigen</option>
+            </select>
+          </label>
+          <p class="form-hint">Die Einstellung wird lokal gespeichert und mit bereits geöffneten TV-Fenstern desselben Browsers synchronisiert.</p>
+        </div>
         <div class="advanced-toolbar">
           <label class="check-field"><input id="pause-game-checkbox" type="checkbox"><span>Spiel pausieren und Punkteingaben sperren</span></label>
           <button class="button button-secondary" id="transfer-owner-button" type="button">Spielleitung übertragen</button>
@@ -270,6 +280,9 @@
         <div><strong id="stat-average-duration">–</strong><span>Ø Spieldauer</span></div>
       </div>
     </section>
+    <div class="settings-bottom-actions">
+      <button class="button button-primary full-width" id="back-to-game-button" type="button">Zurück zum Spiel</button>
+    </div>
   </dialog>
 
   <dialog class="dialog compact-dialog" id="qr-dialog">
