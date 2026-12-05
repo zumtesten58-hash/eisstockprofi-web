@@ -9,7 +9,7 @@ import {
   set,
   update
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
-import { createInitialState, normalizeState } from "./scoring.js";
+import { DEFAULT_SETTINGS, createInitialState, normalizeState } from "./scoring.js";
 import { annotateFirebaseOperation } from "./errors.js";
 
 const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -38,7 +38,7 @@ export function normalizeRoomCode(value) {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
-export function createRoomService(db, uid, firebaseApp = db.app) {
+export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
   const path = code => `rooms/${code}`;
   const roomRef = code => ref(db, path(code));
   const memberRef = (code, memberUid = uid) => ref(db, `${path(code)}/members/${memberUid}`);
@@ -52,6 +52,36 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     } catch (error) {
       throw annotateFirebaseOperation(error, operation, targetPath);
     }
+  }
+
+  // runTransaction() benötigt einen initial geladenen lokalen Snapshot. Ein einmaliges
+  // get() reicht dafür nicht zuverlässig: Der Realtime-Listener muss während der
+  // Transaktion aktiv bleiben. Der App-Listener bleibt ohnehin aktiv; dieser
+  // zusätzliche Listener schließt Start-/Reconnect-Rennen sicher ab.
+  async function waitForStateCache(code, timeoutMs = 10000) {
+    return new Promise((resolve, reject) => {
+      let unsubscribe = () => {};
+      let settled = false;
+      const finishError = error => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        unsubscribe();
+        reject(error);
+      };
+      const timer = setTimeout(() => {
+        const error = new Error("Der Online-Spielstand wurde nicht rechtzeitig vom Server geladen. Es wurde nichts gebucht.");
+        error.code = "STATE_LOAD_TIMEOUT";
+        finishError(error);
+      }, timeoutMs);
+
+      unsubscribe = onValue(stateRef(code), snapshot => {
+        if (settled || !snapshot.exists()) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(() => unsubscribe());
+      }, finishError);
+    });
   }
 
   async function createRoom({ name, settings, seriesName = "", initialState = createInitialState() }) {
@@ -377,6 +407,11 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     return snapshot.exists() ? snapshot.val() : null;
   }
 
+  async function readState(code) {
+    const snapshot = await runOperation("Spielstand vom Server lesen", `${path(code)}/state`, () => get(stateRef(code)));
+    return snapshot.exists() ? normalizeState(snapshot.val()) : null;
+  }
+
   async function updateSettings(code, settings) {
     const transaction = await runOperation("Spieleinstellungen speichern", `${path(code)}/settings`, () =>
       runTransaction(settingsRef(code), current => ({ ...(current || {}), ...settings }), { applyLocally: false })
@@ -386,30 +421,255 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     }
   }
 
-  async function transactState(code, updater) {
-    let updateError = null;
-    const transaction = await runOperation("Spielstand speichern", `${path(code)}/state`, () =>
-      runTransaction(stateRef(code), current => {
-        if (!current) return;
-        try {
-          return updater(normalizeState(current));
-        } catch (error) {
-          updateError = error;
-          return;
-        }
-      }, { applyLocally: false })
+  async function transactState(code, updater, { eventId = "" } = {}) {
+    const releaseCache = await runOperation(
+      "Spielstand vor Transaktion laden",
+      `${path(code)}/state`,
+      () => waitForStateCache(code)
     );
-    if (!transaction.committed) {
-      if (updateError) {
-        throw annotateFirebaseOperation(updateError, "Spielstand berechnen", `${path(code)}/state`);
-      }
-      throw annotateFirebaseOperation(
-        new Error("Firebase hat die Spielstand-Transaktion nicht übernommen."),
-        "Spielstand speichern",
-        `${path(code)}/state`
+    let updateError = null;
+    let updaterReturnedNoChange = false;
+    let duplicateAlreadyPresent = false;
+
+    try {
+      const transaction = await runOperation("Spielstand speichern", `${path(code)}/state`, () =>
+        runTransaction(stateRef(code), current => {
+          updateError = null;
+          updaterReturnedNoChange = false;
+          duplicateAlreadyPresent = false;
+
+          if (!current) {
+            updateError = new Error("Der Server-Spielstand ist noch nicht verfügbar. Bitte Verbindung prüfen und erneut versuchen.");
+            updateError.code = "STATE_NOT_LOADED";
+            return;
+          }
+
+          const normalized = normalizeState(current);
+          if (eventId && normalized.events.some(event => event?.id === eventId)) {
+            duplicateAlreadyPresent = true;
+            updaterReturnedNoChange = true;
+            return;
+          }
+
+          try {
+            const next = updater(normalized);
+            if (!next) {
+              updaterReturnedNoChange = true;
+              return;
+            }
+            return next;
+          } catch (error) {
+            updateError = error;
+            return;
+          }
+        }, { applyLocally: false })
       );
+
+      const confirmedState = transaction.snapshot.exists()
+        ? normalizeState(transaction.snapshot.val())
+        : null;
+
+      // Ist die Antwort nach einer bereits gespeicherten Aktion verloren gegangen,
+      // liefert die gleiche Aktions-ID den vorhandenen Serverstand zurück, statt
+      // den Punkt ein zweites Mal zu buchen.
+      if (eventId && confirmedState?.events.some(event => event?.id === eventId)) {
+        return confirmedState;
+      }
+      if (!transaction.committed) {
+        if (updateError) {
+          throw annotateFirebaseOperation(updateError, "Spielstand berechnen", `${path(code)}/state`);
+        }
+        if (updaterReturnedNoChange && duplicateAlreadyPresent && confirmedState) return confirmedState;
+        if (updaterReturnedNoChange) return null;
+        throw annotateFirebaseOperation(
+          new Error("Firebase hat die Spielstand-Transaktion nicht übernommen."),
+          "Spielstand speichern",
+          `${path(code)}/state`
+        );
+      }
+      return confirmedState;
+    } finally {
+      releaseCache();
     }
-    return normalizeState(transaction.snapshot.val());
+  }
+
+  async function diagnose(roomCode = "") {
+    const checks = [];
+    const add = (name, status, detail, pathLabel = "") => {
+      checks.push({ name, status, detail, path: pathLabel });
+    };
+
+    const currentUid = auth?.currentUser?.uid || "";
+    add(
+      "Firebase-Anmeldung",
+      currentUid && currentUid === uid ? "ok" : "fail",
+      currentUid ? (currentUid === uid ? "Anonyme Anmeldung aktiv; UID stimmt mit dem Raumdienst überein." : "Die aktuelle Firebase-UID passt nicht zur UID des Raumdienstes.") : "Firebase Authentication hat auf diesem Gerät keinen angemeldeten Benutzer.",
+      "Firebase Authentication"
+    );
+
+    let databaseConnected = false;
+    try {
+      const connectedSnapshot = await runOperation("Datenbankverbindung prüfen", ".info/connected", () => get(ref(db, ".info/connected")));
+      databaseConnected = connectedSnapshot.val() === true;
+      add(
+        "Realtime-Database-Verbindung",
+        databaseConnected ? "ok" : "fail",
+        databaseConnected ? "Die Datenbank meldet eine aktive Verbindung." : "Firebase meldet aktuell keine aktive Datenbankverbindung.",
+        ".info/connected"
+      );
+    } catch (error) {
+      add("Realtime-Database-Verbindung", "fail", error.message || "Verbindungsstatus konnte nicht gelesen werden.", ".info/connected");
+    }
+
+    if (roomCode) {
+      let roomMeta = null;
+      let member = null;
+      let remoteState = null;
+      try {
+        const snapshot = await runOperation("Diagnose: Raum-Metadaten lesen", `${path(roomCode)}/meta`, () => get(ref(db, `${path(roomCode)}/meta`)));
+        roomMeta = snapshot.exists() ? snapshot.val() : null;
+        add("Raumzugriff", roomMeta ? "ok" : "fail", roomMeta ? "Die Raum-Metadaten sind lesbar." : "Der Raum oder seine Metadaten wurden nicht gefunden.", `${path(roomCode)}/meta`);
+      } catch (error) {
+        add("Raumzugriff", "fail", error.message || "Raum-Metadaten konnten nicht gelesen werden.", `${path(roomCode)}/meta`);
+      }
+
+      try {
+        const snapshot = await runOperation("Diagnose: eigene Mitgliedschaft lesen", `${path(roomCode)}/members/{eigene UID}`, () => get(memberRef(roomCode)));
+        member = snapshot.exists() ? snapshot.val() : null;
+        add(
+          "Eigene Mitgliedschaft",
+          member ? "ok" : "fail",
+          member ? `Mitgliedschaft gefunden; Rolle: ${String(member.role || "unbekannt")}.` : "Für die angemeldete UID ist in diesem Raum keine Mitgliedschaft vorhanden.",
+          `${path(roomCode)}/members/{eigene UID}`
+        );
+      } catch (error) {
+        add("Eigene Mitgliedschaft", "fail", error.message || "Die eigene Mitgliedschaft konnte nicht gelesen werden.", `${path(roomCode)}/members/{eigene UID}`);
+      }
+
+      try {
+        const snapshot = await runOperation("Diagnose: Spielstand lesen", `${path(roomCode)}/state`, () => get(stateRef(roomCode)));
+        remoteState = snapshot.exists() ? normalizeState(snapshot.val()) : null;
+        add("Spielstand lesen", remoteState ? "ok" : "fail", remoteState ? `Spielstand ist lesbar (Spiel-ID ${remoteState.gameId}, zuletzt aktualisiert ${remoteState.updatedAt}).` : "Der Spielstand-Knoten fehlt.", `${path(roomCode)}/state`);
+      } catch (error) {
+        add("Spielstand lesen", "fail", error.message || "Der Spielstand konnte nicht gelesen werden.", `${path(roomCode)}/state`);
+      }
+
+      if (!member || !roomMeta || !remoteState) {
+        add("Spielstand schreiben", "skip", "Der Schreibtest wurde übersprungen, weil Raum, Mitgliedschaft oder Spielstand nicht vollständig lesbar sind.", `${path(roomCode)}/state`);
+      } else if (member.role === "viewer" || roomMeta.paused === true) {
+        add(
+          "Spielstand schreiben",
+          "skip",
+          member.role === "viewer" ? "Zuschauer dürfen den Spielstand laut Regelwerk nicht verändern." : "Der Raum ist pausiert; Schreibzugriffe sind laut Regelwerk gesperrt.",
+          `${path(roomCode)}/state`
+        );
+      } else {
+        let releaseCache = null;
+        let probeKey = "";
+        let probeCommitted = false;
+        let cleanupError = null;
+        try {
+          releaseCache = await waitForStateCache(roomCode);
+          probeKey = `__diagnostic_${crypto.randomUUID().replace(/-/g, "")}`;
+          const probeValue = crypto.randomUUID();
+          const transaction = await runOperation("Diagnose: Spielstand-Transaktion testen", `${path(roomCode)}/state`, () =>
+            runTransaction(stateRef(roomCode), current => current
+              ? { ...current, [probeKey]: probeValue }
+              : undefined, { applyLocally: false })
+          );
+          probeCommitted = transaction.committed && transaction.snapshot.child(probeKey).val() === probeValue;
+          if (!probeCommitted) {
+            add("Spielstand schreiben", "fail", "Firebase hat eine harmlose Test-Transaktion am echten Spielstand-Knoten nicht bestätigt. Es wurde kein Punktestand verändert.", `${path(roomCode)}/state`);
+          } else {
+            add("Spielstand schreiben", "ok", "Eine Test-Transaktion am echten Spielstand-Knoten wurde akzeptiert.", `${path(roomCode)}/state`);
+          }
+        } catch (error) {
+          add("Spielstand schreiben", "fail", error.message || "Die Test-Transaktion am Spielstand wurde abgelehnt.", `${path(roomCode)}/state`);
+        } finally {
+          if (probeCommitted && probeKey) {
+            try {
+              await runOperation("Diagnose-Testmarker entfernen", `${path(roomCode)}/state/{Diagnosemarker}`, () =>
+                remove(ref(db, `${path(roomCode)}/state/${probeKey}`))
+              );
+            } catch (error) {
+              cleanupError = error;
+            }
+          }
+          if (releaseCache) releaseCache();
+        }
+        if (cleanupError) {
+          add("Diagnose aufräumen", "warn", `Der temporäre Testmarker konnte nicht automatisch entfernt werden: ${probeKey}. Bitte den Marker nach Wiederherstellung der Schreibrechte entfernen.`, `${path(roomCode)}/state/{Diagnosemarker}`);
+        } else if (probeCommitted) {
+          add("Diagnose aufräumen", "ok", "Der temporäre Testmarker wurde wieder entfernt.", `${path(roomCode)}/state/{Diagnosemarker}`);
+        }
+      }
+    } else {
+      add("Raumzugriff", "skip", "Kein Raum geöffnet; es wird stattdessen der echte Raum-Erstellungsvorgang getestet.", "rooms/{neuer Raumcode}");
+      add("Eigene Mitgliedschaft", "skip", "Ohne geöffneten Raum gibt es keine zu prüfende Mitgliedschaft.", "rooms/{Raumcode}/members/{eigene UID}");
+      add("Spielstand lesen", "skip", "Ohne geöffneten Raum gibt es keinen Spielstand zum Lesen.", "rooms/{Raumcode}/state");
+      add("Spielstand schreiben", "skip", "Der Test des Spielstand-Schreibrechts ist erst innerhalb eines geöffneten Raums möglich.", "rooms/{Raumcode}/state");
+    }
+
+    // Testet den gleichen vollständigen Root-Transaktionsaufbau wie createRoom(),
+    // legt aber ausschließlich einen zufälligen Kurzzeit-Raum an und löscht ihn
+    // direkt danach wieder. Der Raumcode wird bei fehlgeschlagener Bereinigung
+    // in der Diagnose genannt, damit nichts unbemerkt zurückbleibt.
+    let temporaryRoomCode = "";
+    let temporaryRoomCreated = false;
+    let roomCleanupError = null;
+    try {
+      for (let attempt = 0; attempt < 3 && !temporaryRoomCreated; attempt++) {
+        temporaryRoomCode = generateRoomCode();
+        const createdAt = Date.now();
+        const probePayload = {
+          meta: {
+            schemaVersion: 2,
+            ownerUid: uid,
+            creatorUid: uid,
+            extendedMode: false,
+            paused: false,
+            tvCodeVisible: false,
+            seriesId: crypto.randomUUID(),
+            seriesName: "Verbindungsdiagnose",
+            createdAt
+          },
+          settings: { ...DEFAULT_SETTINGS },
+          state: normalizeState(createInitialState(crypto.randomUUID())),
+          members: {
+            [uid]: { name: "Diagnose", role: "owner", team: "", joinedAt: createdAt }
+          },
+          presence: {},
+          archive: {}
+        };
+        const result = await runOperation("Diagnose: Raum-Erstellung testen", `rooms/${temporaryRoomCode}`, () =>
+          runTransaction(roomRef(temporaryRoomCode), current => current === null ? probePayload : undefined, { applyLocally: false })
+        );
+        temporaryRoomCreated = result.committed;
+      }
+      if (!temporaryRoomCreated) {
+        add("Online-Raum erstellen", "fail", "Der vollständige Probe-Raum konnte nicht angelegt werden.", "rooms/{neuer Raumcode}");
+      } else {
+        try {
+          await runOperation("Diagnose-Test-Raum löschen", `rooms/${temporaryRoomCode}`, () => remove(roomRef(temporaryRoomCode)));
+          add("Online-Raum erstellen", "ok", "Der vollständige Probe-Raum wurde mit Host-Mitgliedschaft angelegt und anschließend gelöscht.", "rooms/{neuer Raumcode}");
+        } catch (error) {
+          roomCleanupError = error;
+          add("Online-Raum erstellen", "warn", `Der Probe-Raum wurde angelegt, konnte aber nicht gelöscht werden. Raumcode: ${temporaryRoomCode}. ${error.message || ""}`, `rooms/${temporaryRoomCode}`);
+        }
+      }
+    } catch (error) {
+      add("Online-Raum erstellen", "fail", error.message || "Der echte Raum-Erstellungsvorgang wurde abgelehnt.", "rooms/{neuer Raumcode}");
+      if (temporaryRoomCreated) {
+        try {
+          await remove(roomRef(temporaryRoomCode));
+        } catch (cleanupError) {
+          roomCleanupError = cleanupError;
+          add("Diagnose-Test-Raum löschen", "warn", `Probe-Raum ${temporaryRoomCode} blieb bestehen: ${cleanupError.message || "Löschen fehlgeschlagen"}.`, `rooms/${temporaryRoomCode}`);
+        }
+      }
+    }
+
+    return checks;
   }
 
   async function archiveFinishedGame(code, finalState, meta, settings, members) {
@@ -483,7 +743,9 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
     setMeta,
     updateSettings,
     readSettings,
+    readState,
     transactState,
+    diagnose,
     archiveFinishedGame,
     deleteRoom
   };
