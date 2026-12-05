@@ -74,6 +74,7 @@ let lastRejectedQr = "";
 let ownerIdentityMismatchNotified = false;
 let lastWinnerDialogGameId = "";
 let cachedQrUrl = "";
+let tvQrPendingUrl = "";
 let qrLibraryPromise = null;
 let jsQrLibraryPromise = null;
 let pendingJoinCode = "";
@@ -329,7 +330,10 @@ function render() {
   $("team-card-a").style.borderColor = settings.ca;
   $("team-card-b").style.borderColor = settings.cb;
 
-  const roomLabel = roomCode ? `ONLINE · ${roomCode}` : "LOKALER SPIELSTAND";
+  const tvInviteVisible = Boolean(roomCode && meta.tvCodeVisible === true);
+  const roomLabel = roomCode
+    ? (tvMode && !tvInviteVisible ? "ONLINE · LIVE-SPIELSTAND" : `ONLINE · ${roomCode}`)
+    : "LOKALER SPIELSTAND";
   $("room-info").textContent = state.win && !settings.endless ? `${roomLabel} · BEENDET` : roomLabel;
   $("connection-strip").hidden = !roomCode;
   $("connection-strip").classList.toggle("connected", Boolean(roomCode && connected));
@@ -357,13 +361,17 @@ function render() {
   const tvWinner = getWinner(state);
   $("tv-room-label").textContent = state.win && !settings.endless
     ? `SPIEL BEENDET · ${tvWinner === "A" ? settings.na : settings.nb} GEWINNT`
-    : (roomCode ? `Eisstock · Raum ${roomCode}` : "Eisstock · Lokale Anzeige");
+    : (roomCode
+        ? (tvInviteVisible ? `Eisstock · Raum ${roomCode}` : "Eisstock · Live-Spielstand")
+        : "Eisstock · Lokale Anzeige");
   $("tv-last-update").textContent = state.win && !settings.endless
     ? `Endstand ${state.ga} : ${state.gb}`
     : (state.updatedAt ? `Aktualisiert ${new Date(state.updatedAt).toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" })}` : "Warte auf Aktualisierung …");
   $("team-card-a").classList.toggle("winner-team", Boolean(state.win && tvWinner === "A"));
   $("team-card-b").classList.toggle("winner-team", Boolean(state.win && tvWinner === "B"));
-  $("tv-qr-button").disabled = !roomCode;
+  $("tv-qr-button").hidden = !(tvMode && tvInviteVisible);
+  $("tv-qr-button").disabled = !(tvMode && tvInviteVisible);
+  updateTvInvitePanel();
   const isFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
   $("fullscreen-button").textContent = isFullscreen ? "Vollbild beenden" : "Vollbild";
   $("tv-theme-button").textContent = appearance.theme === "light" ? "Dunkelmodus" : "Hellmodus";
@@ -473,6 +481,10 @@ function renderOnlinePanel() {
   $("advanced-entry").hidden = !active || meta.extendedMode || !isRoomOwner();
   $("advanced-mode-state").textContent = meta.extendedMode ? "Erweiterter Modus ist aktiv" : "Erweiterter Modus ist ausgeschaltet";
   $("room-admin-actions").hidden = !active;
+  const canShowTvCodeSetting = active && !tvMode && isRoomOwner();
+  $("tv-code-visibility-setting").hidden = !canShowTvCodeSetting;
+  $("tv-code-visible-checkbox").checked = meta.tvCodeVisible === true;
+  $("tv-code-visible-checkbox").disabled = !connected || !canShowTvCodeSetting;
   const canDeleteRoom = isRoomCreator() || isOnlyRemainingMember();
   $("delete-room-button").hidden = !canDeleteRoom;
   $("room-delete-hint").hidden = canDeleteRoom;
@@ -1539,19 +1551,98 @@ async function ensureQrLibrary() {
   return qrLibraryPromise;
 }
 
+async function drawQrToCanvas(canvas, url, shouldDraw = () => true) {
+  const context = canvas?.getContext("2d");
+  if (!context) throw new Error("Der QR-Code kann in diesem Browser nicht gezeichnet werden.");
+  const createQr = await ensureQrLibrary();
+
+  // Select the smallest QR version that fits the invitation URL with high error correction.
+  let qr = null;
+  for (let version = 1; version <= 40; version++) {
+    const candidate = createQr(version, "H");
+    candidate.addData(url);
+    try {
+      candidate.make();
+      qr = candidate;
+      break;
+    } catch (error) {
+      if (!/code length overflow/i.test(String(error?.message || error))) throw error;
+    }
+  }
+  if (!qr) throw new Error("Der Einladungslink ist zu lang für einen QR-Code.");
+  if (!shouldDraw()) return false;
+
+  const moduleCount = qr.getModuleCount();
+  const quietZone = 4;
+  const moduleSize = canvas.width / (moduleCount + quietZone * 2);
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = "#09131d";
+  for (let row = 0; row < moduleCount; row++) {
+    for (let col = 0; col < moduleCount; col++) {
+      if (!qr.isDark(row, col)) continue;
+      const x1 = Math.round((col + quietZone) * moduleSize);
+      const y1 = Math.round((row + quietZone) * moduleSize);
+      const x2 = Math.round((col + quietZone + 1) * moduleSize);
+      const y2 = Math.round((row + quietZone + 1) * moduleSize);
+      context.fillRect(x1, y1, Math.max(1, x2 - x1), Math.max(1, y2 - y1));
+    }
+  }
+  canvas.dataset.ready = "true";
+  canvas.dataset.qrUrl = url;
+  return true;
+}
+
+function updateTvInvitePanel() {
+  const visible = Boolean(tvMode && roomCode && meta.tvCodeVisible === true);
+  const panel = $("tv-invite-panel");
+  panel.hidden = !visible;
+  $("tv-qr-button").hidden = !visible;
+  if (!visible) {
+    tvQrPendingUrl = "";
+    return;
+  }
+
+  const code = roomCode;
+  const url = inviteUrl(code);
+  $("tv-invite-code").textContent = code;
+  $("tv-invite-status").textContent = "QR-Code zum Beitreten";
+  const canvas = $("tv-qr-canvas");
+  if (canvas.dataset.ready === "true" && canvas.dataset.qrUrl === url) return;
+  if (tvQrPendingUrl === url) return;
+
+  tvQrPendingUrl = url;
+  drawQrToCanvas(canvas, url, () =>
+    tvQrPendingUrl === url &&
+    tvMode &&
+    roomCode === code &&
+    meta.tvCodeVisible === true
+  ).then(drawn => {
+    if (drawn && roomCode === code && meta.tvCodeVisible === true) {
+      $("tv-invite-status").textContent = "Scannen und dem Spiel beitreten";
+    }
+  }).catch(error => {
+    console.error("TV-Einladungs-QR konnte nicht erstellt werden:", error);
+    if (roomCode === code && meta.tvCodeVisible === true) {
+      $("tv-invite-status").textContent = "QR-Code konnte nicht erstellt werden";
+    }
+  }).finally(() => {
+    if (tvQrPendingUrl === url) tvQrPendingUrl = "";
+  });
+}
+
 async function generateQr() {
   if (!roomCode) return showToast("Es ist kein Online-Raum geöffnet.");
+  if (tvMode && meta.tvCodeVisible !== true) {
+    return showToast("Die Spielleitung hat den Beitrittscode für die TV-Anzeige ausgeblendet.");
+  }
   const url = inviteUrl(roomCode);
   showDialog("qr-dialog");
   $("qr-room-code").textContent = roomCode;
   const canvas = $("qr-canvas");
-  const context = canvas.getContext("2d");
-  if (!context) {
-    $("qr-status").textContent = "Der QR-Code kann in diesem Browser nicht gezeichnet werden.";
-    return;
-  }
 
-  if (cachedQrUrl === url && canvas.dataset.ready === "true") {
+  if (cachedQrUrl === url && canvas.dataset.ready === "true" && canvas.dataset.qrUrl === url) {
     $("qr-status").textContent = "QR-Code ist bereit. Mit einem zweiten Gerät scannen.";
     return;
   }
@@ -1559,41 +1650,8 @@ async function generateQr() {
   $("qr-status").textContent = "QR-Funktion wird geladen …";
   canvas.dataset.ready = "false";
   try {
-    const createQr = await ensureQrLibrary();
-    // Select the smallest QR version that fits the invitation URL with high error correction.
-    let qr = null;
-    for (let version = 1; version <= 40; version++) {
-      const candidate = createQr(version, "H");
-      candidate.addData(url);
-      try {
-        candidate.make();
-        qr = candidate;
-        break;
-      } catch (error) {
-        if (!/code length overflow/i.test(String(error?.message || error))) throw error;
-      }
-    }
-    if (!qr) throw new Error("Der Einladungslink ist zu lang für einen QR-Code.");
-
-    const moduleCount = qr.getModuleCount();
-    const quietZone = 4;
-    const moduleSize = canvas.width / (moduleCount + quietZone * 2);
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.fillStyle = "#09131d";
-    for (let row = 0; row < moduleCount; row++) {
-      for (let col = 0; col < moduleCount; col++) {
-        if (!qr.isDark(row, col)) continue;
-        const x1 = Math.round((col + quietZone) * moduleSize);
-        const y1 = Math.round((row + quietZone) * moduleSize);
-        const x2 = Math.round((col + quietZone + 1) * moduleSize);
-        const y2 = Math.round((row + quietZone + 1) * moduleSize);
-        context.fillRect(x1, y1, Math.max(1, x2 - x1), Math.max(1, y2 - y1));
-      }
-    }
+    await drawQrToCanvas(canvas, url);
     cachedQrUrl = url;
-    canvas.dataset.ready = "true";
     $("qr-status").textContent = "QR-Code ist bereit. Mit einem zweiten Gerät scannen.";
   } catch (error) {
     console.error(error);
@@ -1602,6 +1660,7 @@ async function generateQr() {
     showToast("QR-Code konnte nicht erstellt werden.");
   }
 }
+
 function extractRoomCode(value) {
   const source = String(value || "").trim();
   try {
@@ -1939,6 +1998,28 @@ function wireEvents() {
     if (roomCode) await copyText(inviteUrl(roomCode), "Einladungslink kopiert.");
   });
   $("copy-tv-link-button").addEventListener("click", copyTvInviteLink);
+  $("tv-code-visible-checkbox").addEventListener("change", async event => {
+    const enabled = event.target.checked;
+    if (!roomCode || !service || !connected || !isRoomOwner()) {
+      event.target.checked = meta.tvCodeVisible === true;
+      showToast("Nur die verbundene Spielleitung kann diese TV-Einstellung ändern.");
+      return;
+    }
+    event.target.disabled = true;
+    try {
+      await service.setMeta(roomCode, "tvCodeVisible", enabled);
+      meta = { ...meta, tvCodeVisible: enabled };
+      render();
+      showToast(enabled
+        ? "Beitrittscode und QR-Code werden im TV-Modus angezeigt."
+        : "Beitrittscode und QR-Code sind im TV-Modus ausgeblendet.");
+    } catch (error) {
+      event.target.checked = meta.tvCodeVisible === true;
+      reportOnlineError(error);
+    } finally {
+      event.target.disabled = !connected || !isRoomOwner();
+    }
+  });
   $("show-qr-button").addEventListener("click", generateQr);
   $("tv-qr-button").addEventListener("click", generateQr);
   $("qr-share-button").addEventListener("click", shareRoom);
