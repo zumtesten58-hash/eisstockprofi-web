@@ -2421,6 +2421,10 @@ function wireEvents() {
   $("defaults-button").addEventListener("click", resetSettings);
   $("create-room-button").addEventListener("click", createOnlineRoom);
   $("online-retry-button").addEventListener("click", () => initializeOnline());
+  $("online-diagnostics-button").addEventListener("click", runOnlineDiagnostics);
+  $("pending-action-check-button").addEventListener("click", inspectPendingAction);
+  $("pending-action-retry-button").addEventListener("click", retryPendingAction);
+  $("pending-action-dismiss-button").addEventListener("click", discardPendingAction);
   const promptManualJoin = () => {
     const code = $("join-code-input").value.trim();
     if (!code) {
