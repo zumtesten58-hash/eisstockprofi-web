@@ -566,25 +566,36 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
       } else {
         let releaseCache = null;
         let probeKey = "";
+        let probeValue = "";
         let probeCommitted = false;
         let cleanupError = null;
         try {
           releaseCache = await waitForStateCache(roomCode);
           probeKey = `__diagnostic_${crypto.randomUUID().replace(/-/g, "")}`;
-          const probeValue = crypto.randomUUID();
+          probeValue = crypto.randomUUID();
           const transaction = await runOperation("Diagnose: Spielstand-Transaktion testen", `${path(roomCode)}/state`, () =>
             runTransaction(stateRef(roomCode), current => current
               ? { ...current, [probeKey]: probeValue }
               : undefined, { applyLocally: false })
           );
-          probeCommitted = transaction.committed && transaction.snapshot.child(probeKey).val() === probeValue;
-          if (!probeCommitted) {
+          probeCommitted = transaction.committed;
+          if (!probeCommitted || transaction.snapshot.child(probeKey).val() !== probeValue) {
             add("Spielstand schreiben", "fail", "Firebase hat eine harmlose Test-Transaktion am echten Spielstand-Knoten nicht bestätigt. Es wurde kein Punktestand verändert.", `${path(roomCode)}/state`);
           } else {
             add("Spielstand schreiben", "ok", "Eine Test-Transaktion am echten Spielstand-Knoten wurde akzeptiert.", `${path(roomCode)}/state`);
           }
         } catch (error) {
           add("Spielstand schreiben", "fail", error.message || "Die Test-Transaktion am Spielstand wurde abgelehnt.", `${path(roomCode)}/state`);
+          // Ein Verbindungsfehler kann die Erfolgsantwort verlieren, obwohl der
+          // Marker bereits auf dem Server liegt. Vor dem Aufräumen exakt prüfen.
+          if (probeKey && probeValue) {
+            try {
+              const markerSnapshot = await get(ref(db, `${path(roomCode)}/state/${probeKey}`));
+              probeCommitted = markerSnapshot.val() === probeValue;
+            } catch (verificationError) {
+              cleanupError = verificationError;
+            }
+          }
         } finally {
           if (probeCommitted && probeKey) {
             try {
@@ -659,12 +670,24 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
       }
     } catch (error) {
       add("Online-Raum erstellen", "fail", error.message || "Der echte Raum-Erstellungsvorgang wurde abgelehnt.", "rooms/{neuer Raumcode}");
-      if (temporaryRoomCreated) {
+      if (temporaryRoomCode) {
         try {
-          await remove(roomRef(temporaryRoomCode));
+          const snapshot = await get(roomRef(temporaryRoomCode));
+          if (!snapshot.exists()) {
+            add("Diagnose aufräumen", "ok", "Es wurde kein temporärer Raum angelegt.", `rooms/${temporaryRoomCode}`);
+          } else if (
+            snapshot.child("meta/ownerUid").val() === uid &&
+            snapshot.child("meta/seriesName").val() === "Verbindungsdiagnose" &&
+            snapshot.child(`members/${uid}/name`).val() === "Diagnose"
+          ) {
+            await remove(roomRef(temporaryRoomCode));
+            add("Diagnose aufräumen", "ok", "Ein möglicherweise trotz Verbindungsfehler angelegter Diagnoseraum wurde sicher entfernt.", `rooms/${temporaryRoomCode}`);
+          } else {
+            add("Diagnose aufräumen", "warn", `Der temporäre Code ${temporaryRoomCode} enthält keinen eindeutig zuordenbaren Diagnose-Raum und wurde deshalb nicht gelöscht.`, `rooms/${temporaryRoomCode}`);
+          }
         } catch (cleanupError) {
           roomCleanupError = cleanupError;
-          add("Diagnose-Test-Raum löschen", "warn", `Probe-Raum ${temporaryRoomCode} blieb bestehen: ${cleanupError.message || "Löschen fehlgeschlagen"}.`, `rooms/${temporaryRoomCode}`);
+          add("Diagnose aufräumen", "warn", `Ob ein Diagnoseraum angelegt wurde, konnte nach dem Verbindungsfehler nicht geprüft werden. Prüfe bei Bedarf den Raumcode ${temporaryRoomCode}. ${cleanupError.message || ""}`, `rooms/${temporaryRoomCode}`);
         }
       }
     }
