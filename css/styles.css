@@ -916,3 +916,37 @@ html, body { scrollbar-width: none; }
   .error-dialog .dialog-actions { display: grid; grid-template-columns: 1fr 1fr; }
   .error-dialog .dialog-actions .button { width: 100%; }
 }
+
+
+/* Room title and archive management */
+.room-title-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.room-title-edit .field { min-width: 0; }
+.room-title-edit .button { min-height: 42px; white-space: nowrap; }
+.archive-heading { gap: 10px; }
+.archive-heading > button {
+  min-height: 31px;
+  margin-left: auto;
+  padding: 5px 9px;
+  font-size: 10px;
+}
+.archive-explainer { margin: -2px 0 0; }
+.stats-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* Luft zwischen Besitzerwechsel und Rollenbeschreibung */
+.advanced-toolbar { margin-bottom: 10px; }
+
+@media (max-width: 520px) {
+  .room-title-edit { grid-template-columns: 1fr; }
+  .room-title-edit .button { width: 100%; }
+  .archive-heading { flex-wrap: wrap; }
+  .archive-heading > button { margin-left: 0; }
+}
