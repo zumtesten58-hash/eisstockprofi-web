@@ -201,10 +201,17 @@ export function applyStock(rawState, team, count, settings, actor, eventId, time
   if (state.win) state.endedAt = timestamp;
   state.updatedAt = timestamp;
   const next = appendHistory(state);
+  const teamNameA = String(settings.na || "Team A").trim().slice(0, 24) || "Team A";
+  const teamNameB = String(settings.nb || "Team B").trim().slice(0, 24) || "Team B";
   return addEvent(next, {
     id: eventId,
+    gameId: state.gameId,
     type: "stock",
     team,
+    teamName: team === "A" ? teamNameA : teamNameB,
+    teamNameA,
+    teamNameB,
+    teamColor: team === "A" ? settings.ca : settings.cb,
     count,
     pointsAdded: addedPoints,
     player: actor?.name || "Unbekannt",
@@ -213,7 +220,7 @@ export function applyStock(rawState, team, count, settings, actor, eventId, time
   });
 }
 
-export function moveHistory(rawState, direction, actor, eventId, timestamp = Date.now()) {
+export function moveHistory(rawState, direction, actor, eventId, timestamp = Date.now(), context = {}) {
   if (direction !== -1 && direction !== 1) throw new Error("Ungültige Korrektur.");
   const state = normalizeState(rawState);
   const newIndex = (state.hIdx || 0) + direction;
@@ -231,7 +238,10 @@ export function moveHistory(rawState, direction, actor, eventId, timestamp = Dat
   state.updatedAt = timestamp;
   return addEvent(state, {
     id: eventId,
+    gameId: state.gameId,
     type: direction < 0 ? "undo" : "redo",
+    teamNameA: String(context.na || "Team A").trim().slice(0, 24) || "Team A",
+    teamNameB: String(context.nb || "Team B").trim().slice(0, 24) || "Team B",
     player: actor?.name || "Unbekannt",
     at: timestamp,
     before,
@@ -239,7 +249,7 @@ export function moveHistory(rawState, direction, actor, eventId, timestamp = Dat
   });
 }
 
-export function resetState(rawState, actor, eventId, newGameId, timestamp = Date.now()) {
+export function resetState(rawState, actor, eventId, newGameId, timestamp = Date.now(), context = {}) {
   const previous = normalizeState(rawState);
   const next = {
     ga: 0,
@@ -258,7 +268,10 @@ export function resetState(rawState, actor, eventId, newGameId, timestamp = Date
   const withHistory = appendHistory(next);
   return addEvent(withHistory, {
     id: eventId,
+    gameId: newGameId,
     type: "new-game",
+    teamNameA: String(context.na || "Team A").trim().slice(0, 24) || "Team A",
+    teamNameB: String(context.nb || "Team B").trim().slice(0, 24) || "Team B",
     player: actor?.name || "Unbekannt",
     at: timestamp,
     previousGameId: previous.gameId,
