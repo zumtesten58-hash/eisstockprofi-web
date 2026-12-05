@@ -145,13 +145,16 @@ test("the complete room-creation payload is accepted as a direct write", async (
   await assertSucceeds(set(ref(db, `rooms/${code}`), payload));
 });
 
-test("the current scoring function output is accepted as a direct state write", async () => {
+test("the current scoring function output from a server state is accepted as a direct state write", async () => {
   const db = testEnvironment.authenticatedContext("owner").database();
+  const stateRef = ref(db, STATE_PATH);
+  const snapshot = await get(stateRef);
+  assert.equal(snapshot.exists(), true);
   const computed = applyStock(
-    initialState(), "A", 1, { ...DEFAULT_SETTINGS },
+    normalizeState(snapshot.val()), "A", 1, { ...DEFAULT_SETTINGS },
     { uid: "owner", name: "Owner" }, "emulator-score-set", 200
   );
-  await assertSucceeds(set(ref(db, STATE_PATH), computed));
+  await assertSucceeds(set(stateRef, computed));
 });
 
 test("the complete room-creation transaction used by the app is accepted", async () => {
