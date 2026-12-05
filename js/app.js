@@ -1,5 +1,6 @@
 import { connectFirebase } from "./firebase.js";
 import { createRoomService, normalizeRoomCode, cleanPlayerName } from "./room.js";
+import { getFirebaseErrorDetails } from "./errors.js";
 import {
   DEFAULT_SETTINGS,
   applyStock,
@@ -83,17 +84,76 @@ let joinConfirmationRequired = false;
 let joinInProgress = false;
 let invitationPromptDismissed = false;
 
+function hideToast() {
+  const toast = $("toast");
+  window.clearTimeout(toastTimeout);
+  toastTimeout = 0;
+  toast.classList.remove("visible", "toast-error");
+  toast.replaceChildren();
+  toast.setAttribute("role", "status");
+  if (toast.parentElement !== document.body) document.body.append(toast);
+}
+
 function showToast(message) {
   const toast = $("toast");
   const target = activeDialog?.open ? activeDialog : document.body;
   if (toast.parentElement !== target) target.append(toast);
-  toast.textContent = message;
-  toast.classList.add("visible");
   window.clearTimeout(toastTimeout);
-  toastTimeout = window.setTimeout(() => {
-    toast.classList.remove("visible");
-    if (toast.parentElement !== document.body) document.body.append(toast);
-  }, 3200);
+  toastTimeout = 0;
+  toast.classList.remove("toast-error");
+  toast.setAttribute("role", "status");
+  toast.replaceChildren();
+  toast.textContent = String(message ?? "");
+  toast.classList.add("visible");
+  toastTimeout = window.setTimeout(() => hideToast(), 3200);
+}
+
+function showErrorToast(title, message, diagnostics) {
+  const toast = $("toast");
+  const target = activeDialog?.open ? activeDialog : document.body;
+  if (toast.parentElement !== target) target.append(toast);
+  window.clearTimeout(toastTimeout);
+  toastTimeout = 0;
+  toast.replaceChildren();
+  toast.classList.add("visible", "toast-error");
+  toast.setAttribute("role", "alert");
+
+  const content = document.createElement("div");
+  content.className = "toast-error-content";
+  const heading = document.createElement("strong");
+  heading.className = "toast-error-title";
+  heading.textContent = String(title || "Fehler");
+  const explanation = document.createElement("span");
+  explanation.className = "toast-error-message";
+  explanation.textContent = String(message || "Der Vorgang konnte nicht abgeschlossen werden.");
+  const technical = document.createElement("pre");
+  technical.className = "toast-error-details";
+  technical.textContent = String(diagnostics || "");
+  content.append(heading, explanation, technical);
+
+  const actions = document.createElement("div");
+  actions.className = "toast-error-actions";
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.className = "toast-error-copy";
+  copy.textContent = "Details kopieren";
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(`${title}\n${message}\n\n${diagnostics}`);
+      copy.textContent = "Kopiert";
+    } catch {
+      copy.textContent = "Kopieren nicht verfügbar";
+    }
+  });
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "toast-error-close";
+  close.textContent = "×";
+  close.title = "Fehlermeldung schließen";
+  close.setAttribute("aria-label", "Fehlermeldung schließen");
+  close.addEventListener("click", hideToast);
+  actions.append(copy, close);
+  toast.append(content, actions);
 }
 
 function showDialog(id) {
@@ -1005,34 +1065,59 @@ function handleRoomDeleted() {
   render();
 }
 
-function reportOnlineError(error, { operation = "", requestedRole = "" } = {}) {
-  console.error(error);
-  const text = error?.message || "Unbekannter Fehler";
-  const code = error?.code || "";
+function reportOnlineError(error, options = {}) {
+  const details = getFirebaseErrorDetails(error, options);
+  console.error("[Eisstock] Online-Vorgang fehlgeschlagen", {
+    operation: details.operation,
+    path: details.path,
+    code: details.code,
+    error
+  });
 
-  if (/PERMISSION_DENIED|permission_denied/i.test(text) || /permission-denied/i.test(code)) {
-    const operationLabels = {
-      join: "Raumbe itritt / Mitgliedschaft",
-      reconnect: "Wiederverbindung zum Raum",
-      presence: "Online-Status",
-      score: "Punkte speichern",
-      role: "Rolle ändern"
-    };
-    const label = operationLabels[operation] || operation || "Datenbankzugriff";
+  const role = currentRole();
+  const memberLoaded = Boolean(currentMember());
+  const requestedRole = options.requestedRole || "";
+  const operation = details.operation.toLowerCase();
+  let explanation;
+
+  if (details.classification === "permission-denied") {
     if (requestedRole) {
-      showToast(`Firebase hat „${roleLabel(requestedRole)}“ beim Vorgang „${label}“ abgelehnt (${code || "permission_denied"}).`);
+      explanation = `Firebase hat die Rollenänderung auf „${roleLabel(requestedRole)}“ abgelehnt. Prüfe, ob die aktuelle Spielleitung noch dem angemeldeten Gerät gehört.`;
+    } else if (operation.includes("spielstand") && meta.paused) {
+      explanation = "Der Raum ist serverseitig pausiert. Die Spielleitung muss das Spiel zuerst fortsetzen.";
+    } else if (operation.includes("spielstand") && role === "viewer") {
+      explanation = "Dieses Gerät ist als Zuschauer eingetragen. Zuschauer dürfen den Spielstand nur lesen.";
+    } else if (operation.includes("spielstand") && !memberLoaded) {
+      explanation = "Firebase kennt dieses Gerät aktuell nicht als Mitglied dieses Raums. Der Beitritt oder die Wiederherstellung der Mitgliedschaft ist noch nicht vollständig abgeschlossen.";
+    } else if (operation.includes("einstellungen")) {
+      explanation = "Gemeinsame Spieleinstellungen darf nur die aktuelle Spielleitung ändern. Persönliche Darstellung und Anzeigename werden lokal gespeichert.";
     } else {
-      showToast(`Firebase hat „${label}“ abgelehnt (${code || "permission_denied"}). Prüfe die Realtime-Database-Regeln und die Raum-Mitgliedschaft.`);
+      explanation = "Firebase hat genau diesen Datenbankzugriff abgelehnt. Häufige Ursachen sind noch nicht veröffentlichte Realtime-Database-Regeln, eine nicht mehr passende Mitgliedschaft oder eine geänderte Rolle. Der technische Pfad steht unten.";
     }
-  } else if (/wurde nicht gefunden|not found/i.test(text)) {
-    showToast(text);
-  } else if (/functions\/not-found|function.*not found/i.test(`${code} ${text}`)) {
-    showToast("Die Firebase-Serverfunktion ist noch nicht bereitgestellt. Bitte die im Repository dokumentierte einmalige Functions-Bereitstellung durchführen.");
-  } else if (/network|offline|unavailable|disconnect/i.test(text) || /network|unavailable/i.test(code)) {
-    showToast("Die Firebase-Datenbank ist momentan nicht erreichbar. Die App versucht die Verbindung automatisch wiederherzustellen.");
+  } else if (details.classification === "network") {
+    explanation = "Die Datenbankverbindung ist unterbrochen oder hat nicht rechtzeitig geantwortet. Warte auf „Online synchronisiert“, bevor du eine Punkteaktion erneut eingibst. So vermeidest du doppelte Einträge.";
+  } else if (details.classification === "not-found") {
+    explanation = details.message || "Der angeforderte Raum oder Datensatz wurde nicht gefunden.";
+  } else if (/functions\/not-found|function.*not found/i.test(`${details.code} ${details.message}`)) {
+    explanation = "Die Firebase-Serverfunktion ist noch nicht bereitgestellt. Die normale Punktefunktion benötigt sie nicht; betroffen ist nur diese Serveraktion.";
   } else {
-    showToast(text.slice(0, 190));
+    explanation = details.message || "Der Online-Vorgang konnte nicht abgeschlossen werden.";
   }
+
+  const diagnostics = [
+    `Fehlercode: ${details.code || "nicht angegeben"}`,
+    `Vorgang: ${details.operation}`,
+    `Datenbankpfad: ${details.path || "nicht vom Aufruf erfasst"}`,
+    `Mitgliedschaft auf diesem Gerät geladen: ${memberLoaded ? "ja" : "nein"}`,
+    `Rolle auf diesem Gerät: ${role}`,
+    `Modus: ${meta.extendedMode ? "erweitert" : "normal"}`,
+    `Server-Pause laut letzter Synchronisierung: ${meta.paused ? "ja" : "nein"}`,
+    `Datenbankverbindung: ${connected ? "verbunden" : "getrennt"}`,
+    `Teilnehmerliste geladen: ${Object.keys(members).length}`,
+    `Technische Meldung: ${details.message || "keine zusätzliche Meldung"}`
+  ].join("\n");
+
+  showErrorToast("Online-Vorgang fehlgeschlagen", explanation, diagnostics);
 }
 async function createOnlineRoom() {
   const button = $("create-room-button");
