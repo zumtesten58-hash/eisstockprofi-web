@@ -1652,27 +1652,32 @@ async function resetSettings() {
 
 async function addStock(team, count) {
   if (sharedWriteInProgress) {
-    showToast("Die letzte Spielaktion wird noch mit Firebase synchronisiert. Bitte nicht doppelt eintragen.");
+    showToast("Die letzte Spielaktion wird noch synchronisiert. Bitte nicht doppelt eintragen.");
+    return;
+  }
+  if (roomCode && pendingAction) {
+    showToast("Zuerst muss die offene Spielaktion geprüft oder abgeschlossen werden. Es wird nichts doppelt gesendet.");
     return;
   }
   if (!canScoreTeam(team)) {
     showToast(tvMode
       ? "Die TV-Anzeige ist schreibgeschützt."
-      : (meta.paused ? "Die Punkteingabe wurde von der Spielleitung pausiert." : "Punkteingaben sind derzeit nicht freigegeben."));
+      : (meta.paused ? "Die Punkteingabe wurde von der Spielleitung pausiert." : "Punkteingaben sind derzeit nicht freigegeben oder der Spielstand wird noch geladen."));
     return;
   }
+
   sharedWriteInProgress = true;
   render();
   if ("vibrate" in navigator) navigator.vibrate(35);
-  const eventId = crypto.randomUUID();
-  const timestamp = Date.now();
-  const actor = { uid, name: profile.name || currentMember()?.name || "Lokal" };
   try {
     if (roomCode) {
       const latestSettings = await service.readSettings(roomCode);
       if (latestSettings) settings = { ...DEFAULT_SETTINGS, ...latestSettings };
-      state = await service.transactState(roomCode, current => applyStock(current, team, count, settings, actor, eventId, timestamp));
+      await commitOnlineAction("stock", { team, count }, "Spielstand speichern");
     } else {
+      const eventId = crypto.randomUUID();
+      const timestamp = Date.now();
+      const actor = { uid, name: profile.name || currentMember()?.name || "Lokal" };
       state = applyStock(state, team, count, settings, actor, eventId, timestamp);
       saveLocalState(state);
     }
@@ -1689,16 +1694,21 @@ async function historyStep(direction) {
     showToast("Die letzte Spielaktion wird noch synchronisiert. Bitte warte auf die Bestätigung.");
     return;
   }
+  if (roomCode && pendingAction) {
+    showToast("Zuerst muss die offene Spielaktion geprüft oder abgeschlossen werden.");
+    return;
+  }
   if (!canCorrect()) return showToast("Du hast keine Berechtigung für Korrekturen.");
+
   sharedWriteInProgress = true;
   render();
-  const eventId = crypto.randomUUID();
-  const timestamp = Date.now();
-  const actor = { uid, name: profile.name || currentMember()?.name || "Lokal" };
   try {
     if (roomCode) {
-      state = await service.transactState(roomCode, current => moveHistory(current, direction, actor, eventId, timestamp, settings));
+      await commitOnlineAction("history", { direction }, "Spielkorrektur speichern");
     } else {
+      const eventId = crypto.randomUUID();
+      const timestamp = Date.now();
+      const actor = { uid, name: profile.name || currentMember()?.name || "Lokal" };
       const next = moveHistory(state, direction, actor, eventId, timestamp, settings);
       if (!next) return;
       state = next;
@@ -1717,7 +1727,12 @@ async function newGame() {
     showToast("Die letzte Spielaktion wird noch synchronisiert. Bitte warte, bevor du ein neues Spiel startest.");
     return;
   }
+  if (roomCode && pendingAction) {
+    showToast("Zuerst muss die offene Spielaktion geprüft oder abgeschlossen werden.");
+    return;
+  }
   if (!canReset()) return showToast("Du darfst kein neues Spiel starten.");
+
   sharedWriteInProgress = true;
   render();
   try {
@@ -1730,14 +1745,16 @@ async function newGame() {
       });
       if (!confirmed) return;
     }
-    const eventId = crypto.randomUUID();
+
     const newGameId = crypto.randomUUID();
-    const timestamp = Date.now();
-    const actor = { uid, name: profile.name || currentMember()?.name || "Lokal" };
     if (roomCode) {
       if (state.win) await service.archiveFinishedGame(roomCode, state, meta, settings, members);
-      state = await service.transactState(roomCode, current => resetState(current, actor, eventId, newGameId, timestamp, settings));
+      const saved = await commitOnlineAction("new-game", { newGameId }, "Neues Spiel speichern");
+      if (!saved) return;
     } else {
+      const eventId = crypto.randomUUID();
+      const timestamp = Date.now();
+      const actor = { uid, name: profile.name || currentMember()?.name || "Lokal" };
       state = resetState(state, actor, eventId, newGameId, timestamp, settings);
       saveLocalState(state);
     }
