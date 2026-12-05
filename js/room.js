@@ -98,6 +98,7 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
           extendedMode: false,
           paused: false,
           tvCodeVisible: false,
+          tvQrFullscreenVisible: false,
           seriesId: crypto.randomUUID(),
           seriesName: String(seriesName || "").trim().slice(0, 40),
           createdAt
@@ -509,7 +510,10 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
 
     let databaseConnected = false;
     try {
-      const connectedSnapshot = await runOperation("Datenbankverbindung prüfen", ".info/connected", () => get(ref(db, ".info/connected")));
+      // .info/connected is a special local RTDB status path and is read through onValue.
+      const connectedSnapshot = await new Promise((resolve, reject) => {
+        onValue(ref(db, ".info/connected"), resolve, reject, { onlyOnce: true });
+      });
       databaseConnected = connectedSnapshot.val() === true;
       add(
         "Realtime-Database-Verbindung",
@@ -706,6 +710,12 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
     return checks;
   }
 
+  async function clearArchive(code) {
+    await runOperation("Spielarchiv löschen", `${path(code)}/archive`, () =>
+      remove(ref(db, `${path(code)}/archive`))
+    );
+  }
+
   async function archiveFinishedGame(code, finalState, meta, settings, members) {
     if (!finalState?.win || !finalState.gameId) return;
     const archiveItemRef = ref(db, `${path(code)}/archive/${finalState.gameId}`);
@@ -784,6 +794,7 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
     transactState,
     diagnose,
     archiveFinishedGame,
+    clearArchive,
     deleteRoom
   };
 }
