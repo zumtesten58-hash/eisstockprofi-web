@@ -958,3 +958,23 @@ html, body { scrollbar-width: none; }
 .tv-fullscreen-controls { position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); z-index: 10000; box-shadow: 0 6px 24px rgba(0,0,0,.35); }
 .tv-mode.tv-fullscreen .tv-fullscreen-controls:not([hidden]) { display: inline-flex !important; }
 @media (max-width: 650px) { .tv-mode #top-actions:not([hidden]) { flex: 1 1 100%; justify-content: flex-start; flex-wrap: wrap; } }
+
+
+/* Diagnoseausgaben lassen sich bei Bedarf ein- und ausklappen. */
+.online-diagnostics-disclosure,
+.error-tech-details {
+  border: 1px solid var(--border, #354b5e);
+  border-radius: 10px;
+  padding: 9px 11px;
+  background: var(--surface, #111b26);
+}
+.online-diagnostics-disclosure > summary,
+.error-tech-details > summary {
+  cursor: pointer;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 800;
+}
+.online-diagnostics-disclosure[open] > summary,
+.error-tech-details[open] > summary { margin-bottom: 8px; }
+.error-tech-details .error-dialog-details { margin-top: 8px; }

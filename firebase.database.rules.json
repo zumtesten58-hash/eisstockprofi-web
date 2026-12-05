@@ -50,10 +50,6 @@
           "$other": {
             ".write": false,
             ".validate": false
-          },
-          "tvQrFullscreenVisible": {
-            ".write": "auth != null && auth.uid === root.child('rooms').child($roomCode).child('meta').child('ownerUid').val()",
-            ".validate": "newData.isBoolean()"
           }
         },
         "members": {

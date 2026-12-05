@@ -10,6 +10,7 @@ import {
   update
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
 import { DEFAULT_SETTINGS, createInitialState, normalizeState } from "./scoring.js";
+import { buildRoomPayload } from "./room-payload.js";
 import { annotateFirebaseOperation } from "./errors.js";
 
 const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -90,27 +91,9 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
     for (let attempt = 0; attempt < 8; attempt++) {
       const code = generateRoomCode();
       const createdAt = Date.now();
-      const payload = {
-        meta: {
-          schemaVersion: 2,
-          ownerUid: uid,
-          creatorUid: uid,
-          extendedMode: false,
-          paused: false,
-          tvCodeVisible: false,
-          tvQrFullscreenVisible: false,
-          seriesId: crypto.randomUUID(),
-          seriesName: String(seriesName || "").trim().slice(0, 40),
-          createdAt
-        },
-        settings,
-        state: normalizeState(initialState),
-        members: {
-          [uid]: { name: cleanName, role: "owner", team: "", joinedAt: createdAt }
-        },
-        presence: {},
-        archive: {}
-      };
+      const payload = buildRoomPayload({
+        uid, name: cleanName, settings, seriesName, initialState, createdAt, seriesId: crypto.randomUUID()
+      });
       const result = await runOperation("Online-Raum erstellen", path(code), () =>
         runTransaction(roomRef(code), current => current === null ? payload : undefined, { applyLocally: false })
       );
@@ -216,7 +199,7 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
       return roomData;
     }
 
-    const defaultRole = viewer ? "viewer" : (roomMeta.extendedMode ? "player" : (roomMeta.ownerUid === uid ? "owner" : "member"));
+    const defaultRole = viewer ? "viewer" : (roomMeta.ownerUid === uid ? "owner" : "scorer");
     const memberTransaction = await runOperation("Raum-Mitgliedschaft anlegen", `${path(code)}/members/${uid}`, () =>
       runTransaction(ownMemberRef, current => {
         if (current) return current;
@@ -654,26 +637,15 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
       for (let attempt = 0; attempt < 3 && !temporaryRoomCreated; attempt++) {
         temporaryRoomCode = generateRoomCode();
         const createdAt = Date.now();
-        const probePayload = {
-          meta: {
-            schemaVersion: 2,
-            ownerUid: uid,
-            creatorUid: uid,
-            extendedMode: false,
-            paused: false,
-            tvCodeVisible: false,
-            seriesId: crypto.randomUUID(),
-            seriesName: "Verbindungsdiagnose",
-            createdAt
-          },
-          settings: { ...DEFAULT_SETTINGS },
-          state: normalizeState(createInitialState(crypto.randomUUID())),
-          members: {
-            [uid]: { name: "Diagnose", role: "owner", team: "", joinedAt: createdAt }
-          },
-          presence: {},
-          archive: {}
-        };
+        const probePayload = buildRoomPayload({
+          uid,
+          name: "Diagnose",
+          settings: DEFAULT_SETTINGS,
+          seriesName: "Verbindungsdiagnose",
+          initialState: createInitialState(crypto.randomUUID()),
+          createdAt,
+          seriesId: crypto.randomUUID()
+        });
         const result = await runOperation("Diagnose: Raum-Erstellung testen", `rooms/${temporaryRoomCode}`, () =>
           runTransaction(roomRef(temporaryRoomCode), current => current === null ? probePayload : undefined, { applyLocally: false })
         );

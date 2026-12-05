@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
 import { get, onValue, ref, remove, runTransaction, serverTimestamp, set, update } from "firebase/database";
 import { applyStock, createInitialState, DEFAULT_SETTINGS, normalizeState } from "../js/scoring.js";
+import { buildRoomPayload } from "../js/room-payload.js";
 
 const PROJECT_ID = "demo-eisstock-live";
 const ROOM_CODE = "ABCDEF1234";
@@ -156,6 +157,30 @@ test("the complete room-creation payload is accepted as a direct write", async (
     archive: {}
   };
   await assertSucceeds(set(ref(db, `rooms/${code}`), payload));
+});
+
+test("the shared room payload builder produces the rule-compatible shape", async () => {
+  await testEnvironment.clearDatabase();
+  const uid = "payload-builder-owner";
+  const db = testEnvironment.authenticatedContext(uid).database();
+  const payload = buildRoomPayload({
+    uid,
+    name: "Host",
+    seriesName: "",
+    settings: { ...DEFAULT_SETTINGS, obsoleteTheme: "light", backgroundColor: "#ffffff" },
+    initialState: createInitialState("payload-builder-game"),
+    createdAt: 1700000000000,
+    seriesId: "payload-builder-series"
+  });
+  assert.deepEqual(Object.keys(payload.settings).sort(), Object.keys(DEFAULT_SETTINGS).sort());
+  assert.equal(Object.hasOwn(payload.meta, "tvQrFullscreenVisible"), false);
+  assert.equal(payload.meta.seriesName, "");
+  const result = await runTransaction(ref(db, "rooms/PAYLOAD1234"), current =>
+    current === null ? payload : undefined,
+  { applyLocally: false });
+  assert.equal(result.committed, true);
+  assert.equal(result.snapshot.child("meta/ownerUid").val(), uid);
+  assert.equal(result.snapshot.child(`members/${uid}/role`).val(), "owner");
 });
 
 test("the current scoring function output from a server state is accepted as a direct state write", async () => {
@@ -865,10 +890,9 @@ test("room owner can transactionally retain only the newest 20 archive entries",
   assert.equal(result.snapshot.child("game-0").exists(), false);
 });
 
-test("room owner can rename the room and configure the TV fullscreen QR", async () => {
+test("room owner can rename the event round after creation", async () => {
   const ownerDb = testEnvironment.authenticatedContext("owner").database();
   await assertSucceeds(set(ref(ownerDb, `${ROOM_PATH}/meta/seriesName`), "Freitagsrunde"));
-  await assertSucceeds(set(ref(ownerDb, `${ROOM_PATH}/meta/tvQrFullscreenVisible`), true));
   const memberDb = testEnvironment.authenticatedContext("player").database();
   await assertFails(set(ref(memberDb, `${ROOM_PATH}/meta/seriesName`), "Nicht erlaubt"));
   await assertFails(set(ref(memberDb, `${ROOM_PATH}/meta/tvQrFullscreenVisible`), false));

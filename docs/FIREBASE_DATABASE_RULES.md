@@ -27,7 +27,7 @@ Die Datei enthält den vollständigen JSON-Wrapper einschließlich des äußeren
 | Lightspieler | Ja | Nein | Nein | Nein |
 | Zuschauer | Nein | Nein | Nein | Nein |
 
-Neue Teilnehmer starten im erweiterten Modus automatisch als **Spieler**. Bereits vorhandene normale Teilnehmer werden beim Aktivieren des erweiterten Modus ebenfalls auf Spieler gesetzt. Im normalen Modus dürfen Mitglieder außer Zuschauern zählen, korrigieren und neue Spiele starten. **Lightspieler** ist die eingeschränkte Punkte-Rolle. Alte gespeicherte Rollen `deputy` und `referee` bleiben technisch lesbar und verhalten sich in der Oberfläche wie Spieler; Verwaltungs- und Pausenrechte liegen ausschließlich bei der aktuellen Spielleitung.
+Neue Teilnehmer, die mit dem normalen Raumcode beitreten, werden automatisch als **Lightspieler** aufgenommen. Die Spielleitung kann sie anschließend bei Bedarf zum Spieler hochstufen. Lightspieler dürfen ausschließlich Punkte eintragen. Im erweiterten Modus dürfen Spieler zusätzlich korrigieren und neue Spiele starten. Alte gespeicherte Rollen `deputy` und `referee` bleiben technisch lesbar und verhalten sich in der Oberfläche wie Spieler; Verwaltungs- und Pausenrechte liegen ausschließlich bei der aktuellen Spielleitung.
 
 Die App setzt diese Gameplay-Rechte in der Oberfläche um. Die RTDB-Regeln sichern insbesondere den Zugang, die Mitgliedschaft, Zuschauer-Sperre und Pausenstatus. Sie spielen nicht jede Ereignisfolge serverseitig nach und sind daher kein Schutz vor einem absichtlich modifizierten Client.
 
@@ -39,10 +39,10 @@ Nur die Spielleitung kann das gesamte Archiv zusätzlich manuell leeren. Dabei b
 ## TV-QR-Code und Beitritt
 
 - Ein normaler Einladungslink oder QR-Code für den Raum führt zum normalen Beitritt als Spieler.
-- Der QR-Code, der in der TV-Anzeige eingeblendet wird, enthält zusätzlich die Kennzeichnung für einen schreibgeschützten Zuschauerbeitritt.
-- Die Spielleitung kann die Anzeige von Beitrittscode und QR-Code im TV-Modus ein- oder ausschalten.
-- Standardmäßig wird der QR-Code im TV-Vollbild ausgeblendet. Eine zweite, separate Option erlaubt der Spielleitung, ihn auch im Vollbild sichtbar zu lassen.
-- Die TV-Vollbildoption kann nur aktiviert werden, wenn die normale TV-Code-Anzeige freigegeben ist.
+- Die TV-Anzeige verwendet eine eigene anonyme Firebase-Identität mit Zuschauerrolle und ist schreibgeschützt.
+- Die TV-Anzeige zeigt niemals den Raumcode. Ihre einzige Zusatzfunktion ist ein lokal ein- und ausblendbarer QR-Code.
+- Dieser QR-Code enthält ausschließlich einen Zuschauer-Link. Geräte, die ihn scannen, verwenden ebenfalls eine getrennte schreibgeschützte Firebase-Identität.
+- Ein normaler Raumcode oder normaler Einladungslink fügt neue Teilnehmer als Lightspieler hinzu.
 
 ## Transaktionen und doppelte Punkte
 
@@ -54,7 +54,7 @@ Nur die Spielleitung kann das gesamte Archiv zusätzlich manuell leeren. Dabei b
 
 ## Verbindungsdiagnose
 
-Der Statuspfad `.info/connected` ist ein spezieller RTDB-Statuspfad. Die App liest ihn mit `onValue()`, nicht mit einem normalen `get()`-Aufruf. Die Diagnose prüft außerdem Anmeldung, Raum-Metadaten, eigene Mitgliedschaft, Spielstand-Lesen und das tatsächliche Transaktions-Schreibrecht.
+Der Statuspfad `.info/connected` ist ein spezieller RTDB-Statuspfad. Die App liest ihn mit `onValue()`, nicht mit einem normalen `get()`-Aufruf. Die Diagnose verwendet denselben zentralen Payload-Builder wie die echte Raum-Erstellung. Dadurch werden optionale Metadatenfelder und lokal gespeicherte zusätzliche Einstellungswerte gleich behandelt. Sie prüft außerdem Anmeldung, Raum-Metadaten, eigene Mitgliedschaft, Spielstand-Lesen und das tatsächliche Transaktions-Schreibrecht.
 
 ## Regeln in Firebase veröffentlichen
 

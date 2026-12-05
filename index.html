@@ -28,9 +28,7 @@
       <div class="tv-actions" id="tv-actions" hidden>
         <span class="tv-live-status"><i class="tv-live-dot" aria-hidden="true"></i><span>LIVE</span></span>
         <button class="button button-quiet" id="tv-theme-button" type="button" aria-label="Helles Design einschalten">Hell</button>
-        <button class="button button-quiet" id="tv-qr-button" type="button" hidden>Einladung / QR</button>
-        <button class="button button-primary" id="fullscreen-button" type="button">Vollbild</button>
-        <button class="button button-quiet" id="tv-exit-button" type="button">TV-Modus verlassen</button>
+        <button class="button button-quiet" id="tv-qr-button" type="button" hidden>QR-Code anzeigen</button>
       </div>
     </header>
 
@@ -126,13 +124,11 @@
       <span id="tv-room-label">Eisstock · Live-Spielstand</span>
       <span id="tv-last-update">Warte auf Aktualisierung …</span>
     </section>
-    <aside class="tv-invite-panel" id="tv-invite-panel" hidden aria-label="Einladung zum Eisstock-Raum">
-      <strong>Mitspielen</strong>
-      <canvas id="tv-qr-canvas" width="320" height="320" aria-label="QR-Code zum Beitreten"></canvas>
-      <span class="tv-invite-code" id="tv-invite-code"></span>
-      <span class="tv-invite-status" id="tv-invite-status" aria-live="polite">QR-Code zum Beitreten</span>
+    <aside class="tv-invite-panel" id="tv-invite-panel" hidden aria-label="Zuschauer-QR-Code">
+      <strong>Zuschauen</strong>
+      <canvas id="tv-qr-canvas" width="320" height="320" aria-label="QR-Code für eine schreibgeschützte Zuschaueransicht"></canvas>
+      <span class="tv-invite-status" id="tv-invite-status" aria-live="polite">QR-Code zum Zuschauen</span>
     </aside>
-    <button class="button button-primary tv-fullscreen-controls" id="tv-fullscreen-controls" type="button" hidden>Steuerung öffnen</button>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -194,7 +190,10 @@
       <div class="online-diagnostics">
         <button class="button button-secondary full-width" id="online-diagnostics-button" type="button">Verbindung &amp; Rechte prüfen</button>
         <p class="form-hint">Prüft Anmeldung, Datenbankverbindung, Raumzugriff, Mitgliedschaft sowie die tatsächlichen Lese- und Schreibrechte. Dabei wird ein temporärer Test-Raum angelegt und wieder gelöscht.</p>
-        <div id="online-diagnostics-results" class="online-diagnostics-results" hidden aria-live="polite"></div>
+        <details id="online-diagnostics-disclosure" class="online-diagnostics-disclosure" hidden>
+          <summary>Prüfergebnisse anzeigen oder ausblenden</summary>
+          <div id="online-diagnostics-results" class="online-diagnostics-results" hidden aria-live="polite"></div>
+        </details>
       </div>
       <div id="online-create-join">
         <label class="field"><span>Veranstaltung / Runde (optional)</span><input id="series-name" maxlength="40" placeholder="z. B. Freitagabend"></label>
@@ -206,8 +205,8 @@
       </div>
       <div id="online-room-controls" hidden>
         <div class="room-title-edit" id="room-title-edit" hidden>
-          <label class="field"><span>Raumbezeichnung</span><input id="room-title-input" maxlength="40" placeholder="z. B. Freitagsrunde" autocomplete="off"></label>
-          <button class="button button-secondary" id="save-room-title-button" type="button">Bezeichnung speichern</button>
+          <label class="field"><span>Veranstaltung / Runde</span><input id="room-title-input" maxlength="40" placeholder="z. B. Freitagsrunde" autocomplete="off"></label>
+          <button class="button button-secondary" id="save-room-title-button" type="button">Rundennamen speichern</button>
         </div>
         <div class="room-code-card">
           <span>DEIN RAUMCODE</span>
@@ -228,11 +227,6 @@
           <button class="button button-secondary" id="enable-advanced-button" type="button">Aktivieren</button>
         </div>
         <div class="room-admin-actions" id="room-admin-actions">
-          <div class="tv-code-visibility-setting" id="tv-code-visibility-setting" hidden>
-            <label class="check-field"><input id="tv-code-visible-checkbox" type="checkbox"><span>Beitrittscode und QR-Code im TV-Modus anzeigen</span></label>
-            <label class="check-field"><input id="tv-qr-fullscreen-checkbox" type="checkbox"><span>QR-Code auch im Vollbild anzeigen</span></label>
-            <p class="form-hint">TV-QR-Codes öffnen andere Geräte standardmäßig als Zuschauer. Normale Einladungslinks sind zum Mitspielen. Der QR-Code bleibt im Vollbild standardmäßig ausgeblendet.</p>
-          </div>
           <button class="button button-secondary full-width" id="tv-mode-button" type="button">TV-Ansicht in neuem Fenster öffnen</button>
           <button class="button button-quiet full-width" id="copy-tv-link-button" type="button">TV-Link für Smart-TV kopieren</button>
           <button class="button button-danger full-width" id="leave-room-button" type="button">Raum verlassen</button>
@@ -343,8 +337,10 @@
     </div>
     <div class="error-dialog-body">
       <p class="error-dialog-message" id="error-dialog-message"></p>
-      <strong class="error-dialog-subtitle">Vollständige technische Details</strong>
-      <pre class="error-dialog-details" id="error-dialog-details"></pre>
+      <details class="error-tech-details">
+        <summary>Vollständige technische Details anzeigen oder ausblenden</summary>
+        <pre class="error-dialog-details" id="error-dialog-details"></pre>
+      </details>
       <div class="dialog-actions">
         <button class="button button-secondary" id="copy-error-details" type="button">Details kopieren</button>
         <button class="button button-primary" type="button" id="close-error-dialog-footer">Schließen</button>
