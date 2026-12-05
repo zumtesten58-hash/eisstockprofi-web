@@ -6,57 +6,65 @@ Die einzige gepflegte Quelle für die Firebase-Realtime-Database-Regeln ist:
 
 `firebase.database.rules.json`
 
-Die Datei enthält den vollständigen JSON-Wrapper einschließlich des äußeren `rules`-Objekts. Änderungen müssen in genau dieser Datei vorgenommen und mit `tests/database-rules.test.js` im Firebase Emulator geprüft werden.
+Die Datei enthält den vollständigen JSON-Wrapper einschließlich des äußeren `rules`-Objekts. Änderungen werden im Firebase Emulator mit `tests/database-rules.test.js` geprüft.
 
-## Minimales Zugriffsmodell
+## Zugriffsmodell
 
 - Global sind Lesen und Schreiben standardmäßig gesperrt.
 - Nicht angemeldete Benutzer dürfen keine Räume lesen oder ändern.
-- Ein angemeldeter Benutzer kann Raum-Metadaten und Teilnehmerliste lesen, um den Beitritt über einen Raumcode zu ermöglichen. Der vollständige Raum, Einstellungen, Spielstand, Präsenz und Archiv bleiben auf den aktuellen Besitzer und Mitglieder beschränkt.
-- Raumcodes werden serverseitig auf die bekannten Formate geprüft.
-- Ein neuer Raum kann nur angelegt werden, wenn `meta.ownerUid` und `meta.creatorUid` auf die angemeldete UID zeigen und die initiale Mitgliedschaft dieselbe UID als Besitzer enthält.
-- Nur der ursprüngliche Ersteller kann den Raum über den vorgesehenen direkten Löschpfad entfernen. Für die Löschprüfung genügen die Metadaten; ein zusätzlicher Spielstand-Lesezugriff ist nicht erforderlich.
-- Ein Teilnehmer kann seine eigene Mitgliedschaft anlegen oder verlassen. Besitzer und Stellvertretung verwalten andere Teilnehmer. Ein Teilnehmer kann sich nicht selbst hochstufen.
-- Ein Besitzerwechsel ist nur als atomare Änderung von `meta.ownerUid`, der neuen Besitzerrolle und der bisherigen Besitzerrolle zulässig.
-- Gemeinsame Spieleinstellungen darf nur die Spielleitung ändern.
-- Im normalen Modus dürfen Mitglieder außer Zuschauern den Spielstand ändern.
-- Im erweiterten Modus dürfen Spielleitung, Stellvertretung, Schiedsrichter, Punktezähler, Spieler und normale Mitglieder Punkte eintragen. Das entspricht der Berechtigungsprüfung in `js/app.js`.
-- Korrekturen und neue Spiele sind im erweiterten Modus auf Spielleitung, Stellvertretung und Schiedsrichter beschränkt. Archiv-Einträge sind nur für berechtigte Rollen bei einem beendeten Spiel möglich.
-- Pausierte Räume sperren Spielstandänderungen serverseitig.
-- Zuschauer dürfen lesen, aber nicht schreiben.
-- Die State-Validierung begrenzt Punktwerte, Spielverlauf, Ereignisanzahl und erlaubte Felder. Unbekannte Felder direkt am State-Root werden abgelehnt. Optionale Ereignis-Metadaten bleiben innerhalb einzelner Ereignisse kompatibel.
-- Der Diagnosemarker liegt ausschließlich unter `state/diagnosticProbe/{UID}/{Diagnose-ID}`. Er ist kein allgemeines Freifeld am Spielstand.
+- Angemeldete Benutzer dürfen Metadaten und Teilnehmerliste lesen, um den Raumcode zu prüfen und beizutreten.
+- Einstellungen, Spielstand, Präsenz und Archiv bleiben auf Mitglieder beschränkt.
+- Nur die Spielleitung darf die Raumbezeichnung, gemeinsame Spieleinstellungen, TV-Code-Sichtbarkeit und QR-Vollbildanzeige ändern.
+- Die Raumbezeichnung wird in `meta.seriesName` gespeichert und kann nachträglich angepasst werden.
+- Ein Besitzerwechsel muss atomar erfolgen. Ein zweiter, unverbundener Besitzer ist nicht zulässig.
+
+## Rollen im erweiterten Modus
+
+| Rolle | Punkte | Korrektur | Neues Spiel | Pause |
+|---|---:|---:|---:|---:|
+| Spielleitung | Ja | Ja | Ja | Ja |
+| Stellvertreter | Ja | Ja | Ja | Ja |
+| Schiedsrichter | Ja | Ja | Ja | Ja |
+| Spieler | Ja | Ja | Ja | Nein |
+| Leitspieler | Ja | Nein | Nein | Nein |
+| Zuschauer | Nein | Nein | Nein | Nein |
+
+Neue Teilnehmer starten im erweiterten Modus automatisch als **Spieler**. Bereits vorhandene normale Teilnehmer werden beim Aktivieren des erweiterten Modus ebenfalls auf Spieler gesetzt. Die Rolle **Leitspieler** entspricht dem bisherigen Punktezähler: nur Punkte eintragen, keine Korrekturen und keine Neustarts.
+
+Die App setzt diese Gameplay-Rechte in der Oberfläche um. Die RTDB-Regeln sichern insbesondere den Zugang, die Mitgliedschaft, Zuschauer-Sperre und Pausenstatus. Sie spielen nicht jede Ereignisfolge serverseitig nach und sind daher kein Schutz vor einem absichtlich modifizierten Client.
+
+## Spielarchiv
+
+Abgeschlossene Spiele werden nach einem Sieg automatisch im Archiv gespeichert. Dafür gibt es keine eigene Teilnehmerrolle und keine manuelle Archiv-Übernahme.
+Nur die Spielleitung kann das gesamte Archiv leeren. Dabei bleiben ein laufendes Spiel und der aktuelle Spielstand unverändert.
+
+## TV-QR-Code und Beitritt
+
+- Ein normaler Einladungslink oder QR-Code für den Raum führt zum normalen Beitritt als Spieler.
+- Der QR-Code, der in der TV-Anzeige eingeblendet wird, enthält zusätzlich die Kennzeichnung für einen schreibgeschützten Zuschauerbeitritt.
+- Die Spielleitung kann die Anzeige von Beitrittscode und QR-Code im TV-Modus ein- oder ausschalten.
+- Standardmäßig wird der QR-Code im TV-Vollbild ausgeblendet. Eine zweite, separate Option erlaubt der Spielleitung, ihn auch im Vollbild sichtbar zu lassen.
+- Die TV-Vollbildoption kann nur aktiviert werden, wenn die normale TV-Code-Anzeige freigegeben ist.
 
 ## Transaktionen und doppelte Punkte
 
 - Vor `runTransaction()` wartet `js/room.js` auf einen aktiven Live-Listener zum aktuellen Spielstand und hält ihn während der Transaktion aktiv.
 - Jede Spielaktion erhält eine eindeutige Aktions-ID.
-- Die Wiederherstellungslogik prüft nach einer unklaren Antwort zuerst, ob diese Aktions-ID bereits im Serverzustand steht.
-- Eine Wiederholung ist nur bei unverändertem Ausgangszustand mit derselben Aktions-ID zulässig. Bei verändertem oder nicht abrufbarem Serverzustand wird nicht blind erneut gebucht.
+- Nach einer unklaren Antwort prüft die App zuerst, ob diese Aktions-ID bereits im Serverzustand steht.
+- Eine Wiederholung ist nur bei unverändertem Ausgangszustand mit derselben Aktions-ID zulässig.
+- Während eine normale Aktion läuft, bleibt die Wiederherstellung im Hintergrund. Eine sichtbare Meldung erscheint nur, wenn der Ausgang tatsächlich unklar bleibt.
 
-## Fehlerdiagnose
+## Verbindungsdiagnose
 
-Unter **Optionen → Online-Raum → Verbindung & Rechte prüfen** werden Anmeldung, Datenbankverbindung, Metadaten, Mitgliedschaft, Spielstand-Lesen und ein kontrollierter Schreibtest geprüft.
-
-Bei einem Schreibfehler zeigt ein eigenes Fehlerdialogfenster auf Desktop und Smartphone dieselben technischen Angaben:
-- normalisierter Firebase-Fehlercode,
-- betroffener Vorgang und Datenbankpfad,
-- gekürzte Firebase-UID,
-- lokal geladene Mitgliedschaft und Rolle,
-- Übereinstimmung mit der Besitzer-UID,
-- lokale Rollenfreigabe, Modus und Pausenstatus,
-- Verbindungszustand, geladene Teilnehmerzahl und Spiel-ID,
-- technische Firebase-Meldung sowie gegebenenfalls den Fehler einer Statusprüfung.
-
-Ein lokaler Rollenstand ist kein Beweis für die Serverberechtigung. Bei `permission_denied` müssen daher die aktiven Firebase-Regeln und die serverseitige Mitgliedschaft geprüft werden.
+Der Statuspfad `.info/connected` ist ein spezieller RTDB-Statuspfad. Die App liest ihn mit `onValue()`, nicht mit einem normalen `get()`-Aufruf. Die Diagnose prüft außerdem Anmeldung, Raum-Metadaten, eigene Mitgliedschaft, Spielstand-Lesen und das tatsächliche Transaktions-Schreibrecht.
 
 ## Regeln in Firebase veröffentlichen
 
-1. Vor dem Ändern den vollständigen aktuell veröffentlichten Regelstand aus Firebase sichern.
+1. Den vollständigen aktuell veröffentlichten Regelstand aus Firebase sichern.
 2. Den vollständigen Inhalt von `firebase.database.rules.json` aus dem geprüften GitHub-Commit kopieren.
 3. Firebase Console → Projekt `eisstock-live` → Realtime Database → **Rules** öffnen.
 4. Den vorhandenen Inhalt vollständig ersetzen und **Publish / Veröffentlichen** auswählen.
 5. Die veröffentlichten Regeln erneut auslesen und mit der GitHub-Datei vergleichen.
-6. Erst danach die Online-Diagnose in einem Test-Raum ausführen und einen Punkte-Eintrag mit Besitzer, Schiedsrichter, Punktezähler und Spieler prüfen.
+6. Danach die Online-Diagnose und einen Punkte-Eintrag mit Spielleitung, Spieler und Leitspieler testen.
 
 **Wichtig:** Ein erfolgreicher GitHub-Test veröffentlicht die Regeln nicht automatisch in Firebase. Die veröffentlichte Datenbankkonfiguration muss separat kontrolliert werden.
