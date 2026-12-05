@@ -571,15 +571,24 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
         let cleanupError = null;
         try {
           releaseCache = await waitForStateCache(roomCode);
-          probeKey = `__diagnostic_${crypto.randomUUID().replace(/-/g, "")}`;
+          probeKey = crypto.randomUUID().replace(/-/g, "");
           probeValue = crypto.randomUUID();
           const transaction = await runOperation("Diagnose: Spielstand-Transaktion testen", `${path(roomCode)}/state`, () =>
             runTransaction(stateRef(roomCode), current => current
-              ? { ...current, [probeKey]: probeValue }
+              ? {
+                  ...current,
+                  diagnosticProbe: {
+                    ...(current.diagnosticProbe || {}),
+                    [uid]: {
+                      ...((current.diagnosticProbe || {})[uid] || {}),
+                      [probeKey]: probeValue
+                    }
+                  }
+                }
               : undefined, { applyLocally: false })
           );
           probeCommitted = transaction.committed;
-          if (!probeCommitted || transaction.snapshot.child(probeKey).val() !== probeValue) {
+          if (!probeCommitted || transaction.snapshot.child("diagnosticProbe").child(uid).child(probeKey).val() !== probeValue) {
             add("Spielstand schreiben", "fail", "Firebase hat eine harmlose Test-Transaktion am echten Spielstand-Knoten nicht bestätigt. Es wurde kein Punktestand verändert.", `${path(roomCode)}/state`);
           } else {
             add("Spielstand schreiben", "ok", "Eine Test-Transaktion am echten Spielstand-Knoten wurde akzeptiert.", `${path(roomCode)}/state`);
@@ -590,7 +599,7 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
           // Marker bereits auf dem Server liegt. Vor dem Aufräumen exakt prüfen.
           if (probeKey && probeValue) {
             try {
-              const markerSnapshot = await get(ref(db, `${path(roomCode)}/state/${probeKey}`));
+              const markerSnapshot = await get(ref(db, `${path(roomCode)}/state/diagnosticProbe/${uid}/${probeKey}`));
               probeCommitted = markerSnapshot.val() === probeValue;
             } catch (verificationError) {
               cleanupError = verificationError;
@@ -599,8 +608,8 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
         } finally {
           if (probeCommitted && probeKey) {
             try {
-              await runOperation("Diagnose-Testmarker entfernen", `${path(roomCode)}/state/{Diagnosemarker}`, () =>
-                remove(ref(db, `${path(roomCode)}/state/${probeKey}`))
+              await runOperation("Diagnose-Testmarker entfernen", `${path(roomCode)}/state/diagnosticProbe/{UID}/{Diagnosemarker}`, () =>
+                remove(ref(db, `${path(roomCode)}/state/diagnosticProbe/${uid}/${probeKey}`))
               );
             } catch (error) {
               cleanupError = error;
@@ -609,9 +618,9 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
           if (releaseCache) releaseCache();
         }
         if (cleanupError) {
-          add("Diagnose aufräumen", "warn", `Der temporäre Testmarker konnte nicht automatisch entfernt werden: ${probeKey}. Bitte den Marker nach Wiederherstellung der Schreibrechte entfernen.`, `${path(roomCode)}/state/{Diagnosemarker}`);
+          add("Diagnose aufräumen", "warn", `Der temporäre Testmarker konnte nicht automatisch entfernt werden: ${probeKey}. Bitte den Marker nach Wiederherstellung der Schreibrechte entfernen.`, `${path(roomCode)}/state/diagnosticProbe/{UID}/{Diagnosemarker}`);
         } else if (probeCommitted) {
-          add("Diagnose aufräumen", "ok", "Der temporäre Testmarker wurde wieder entfernt.", `${path(roomCode)}/state/{Diagnosemarker}`);
+          add("Diagnose aufräumen", "ok", "Der temporäre Testmarker wurde wieder entfernt.", `${path(roomCode)}/state/diagnosticProbe/{UID}/{Diagnosemarker}`);
         }
       }
     } else {
@@ -720,11 +729,14 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
   async function deleteRoom(code) {
     // Für die Löschberechtigung reicht der Metadaten-Knoten; das Archiv muss
     // dafür nicht vollständig vom Server übertragen werden.
-    const [metaSnapshot, stateSnapshot] = await Promise.all([
-      runOperation("Raum-Metadaten vor dem Löschen lesen", `${path(code)}/meta`, () => get(ref(db, `${path(code)}/meta`))),
-      runOperation("Spielstand vor dem Löschen lesen", `${path(code)}/state`, () => get(stateRef(code)))
-    ]);
-    if (!metaSnapshot.exists() && !stateSnapshot.exists()) return;
+    const metaSnapshot = await runOperation(
+      "Raum-Metadaten vor dem Löschen lesen",
+      `${path(code)}/meta`,
+      () => get(ref(db, `${path(code)}/meta`))
+    );
+    // Die Metadaten reichen zur Identifikation des Erstellers. Ein zusätzlicher
+    // Spielstand-Lesezugriff ist für das Löschen nicht erforderlich.
+    if (!metaSnapshot.exists()) return;
     const roomMeta = metaSnapshot.val() || {};
     const creatorUid = roomMeta.creatorUid || roomMeta.ownerUid;
 
