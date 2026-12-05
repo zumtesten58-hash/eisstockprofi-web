@@ -24,6 +24,7 @@ import {
   loadSession,
   loadSettings,
   saveLocalState,
+  saveLocalArchive,
   savePendingAction,
   clearPendingAction,
   saveAppearance,
@@ -1676,6 +1677,55 @@ async function saveSettingsAction() {
   }
 }
 
+
+async function saveRoomTitle() {
+  if (!roomCode || !service || !connected || !canManageRoom()) {
+    showToast("Nur die verbundene Spielleitung oder Stellvertretung kann die Raumbezeichnung ändern.");
+    return;
+  }
+  const input = $("room-title-input");
+  const seriesName = String(input.value || "").trim().slice(0, 40);
+  try {
+    await service.setMeta(roomCode, "seriesName", seriesName);
+    meta = { ...meta, seriesName };
+    render();
+    showToast(seriesName ? `Raumbezeichnung auf „${seriesName}“ geändert.` : "Raumbezeichnung entfernt.");
+  } catch (error) {
+    reportOnlineError(error, { operation: "Raumbezeichnung speichern" });
+  }
+}
+
+async function clearArchiveAction() {
+  if (roomCode && !isRoomOwner()) {
+    showToast("Das Online-Spielarchiv kann nur die Spielleitung leeren.");
+    return;
+  }
+  if (roomCode && (!service || !connected)) {
+    showToast("Zum Leeren des Online-Archivs muss die Datenbank verbunden sein.");
+    return;
+  }
+  const confirmed = await askActionDialog({
+    title: "Spielarchiv leeren?",
+    message: "Alle bereits abgeschlossenen Spiele werden dauerhaft aus diesem Archiv entfernt. Der aktuelle Spielstand und ein laufendes Spiel bleiben unverändert.",
+    confirmLabel: "Archiv endgültig leeren",
+    danger: true
+  });
+  if (!confirmed) return;
+  try {
+    if (roomCode) {
+      await service.clearArchive(roomCode);
+      remoteArchive = {};
+    } else {
+      localArchive = [];
+      saveLocalArchive([]);
+    }
+    renderArchive();
+    showToast("Spielarchiv wurde geleert. Der laufende Spielstand blieb unverändert.");
+  } catch (error) {
+    reportOnlineError(error, { operation: "Spielarchiv leeren" });
+  }
+}
+
 async function resetSettings() {
   const canResetShared = !roomCode || isRoomOwner();
   const confirmed = await askActionDialog({
@@ -1826,7 +1876,7 @@ async function enableAdvancedMode() {
   if (!isRoomOwner() || !connected) return;
   const confirmed = await askActionDialog({
     title: "Erweiterten Modus aktivieren?",
-    message: "Du kannst danach Rollen für Spielleitung, Stellvertretung, Schiedsrichter, Punktezähler, Spieler und Zuschauer vergeben. Spieler und Punktezähler dürfen für beide Teams eintragen.",
+    message: "Du kannst danach Rollen für Spielleitung, Stellvertretung, Schiedsrichter, Spieler, Leitspieler und Zuschauer vergeben. Spieler dürfen zählen, korrigieren und neue Spiele starten; Leitspieler dürfen nur zählen.",
     confirmLabel: "Erweiterten Modus aktivieren"
   });
   if (!confirmed) return;
