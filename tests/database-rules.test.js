@@ -124,6 +124,36 @@ beforeEach(async () => {
   await seedRoom();
 });
 
+test("the complete room-creation payload is accepted as a direct write", async () => {
+  await testEnvironment.clearDatabase();
+  const uid = "direct-room-owner";
+  const code = "ZXCVBNM235";
+  const db = testEnvironment.authenticatedContext(uid).database();
+  const createdAt = 1700000000000;
+  const payload = {
+    meta: {
+      schemaVersion: 2, ownerUid: uid, creatorUid: uid,
+      extendedMode: false, paused: false, tvCodeVisible: false,
+      seriesId: "direct-series-id", seriesName: "Emulator-Test", createdAt
+    },
+    settings: { ...DEFAULT_SETTINGS },
+    state: normalizeState(createInitialState("direct-create-game")),
+    members: { [uid]: { name: "Test-Host", role: "owner", team: "", joinedAt: createdAt } },
+    presence: {},
+    archive: {}
+  };
+  await assertSucceeds(set(ref(db, `rooms/${code}`), payload));
+});
+
+test("the current scoring function output is accepted as a direct state write", async () => {
+  const db = testEnvironment.authenticatedContext("owner").database();
+  const computed = applyStock(
+    initialState(), "A", 1, { ...DEFAULT_SETTINGS },
+    { uid: "owner", name: "Owner" }, "emulator-score-set", 200
+  );
+  await assertSucceeds(set(ref(db, STATE_PATH), computed));
+});
+
 test("the complete room-creation transaction used by the app is accepted", async () => {
   await testEnvironment.clearDatabase();
   const uid = "new-room-owner";
