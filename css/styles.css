@@ -688,3 +688,81 @@ html, body { scrollbar-width: none; }
 }
 .tv-mode.tv-fullscreen .game-score { font-size: clamp(110px, 24vw, 420px); }
 .tv-mode.tv-fullscreen .round-points { font-size: clamp(34px, 5vw, 82px); }
+
+
+/* Ausführliche, schließbare Online-Fehlerdiagnose */
+.toast.toast-error {
+  width: min(460px, calc(100vw - 28px));
+  padding: 13px 14px;
+  pointer-events: auto;
+  border-color: #b65b62;
+  color: #fff4f3;
+  background: #39232a;
+  text-align: left;
+}
+.toast-error-content {
+  display: grid;
+  gap: 6px;
+  padding-right: 27px;
+}
+.toast-error-title { color: #ffd5d5; font-size: 13px; font-weight: 900; }
+.toast-error-message { color: #fff0ef; font-size: 12px; line-height: 1.45; }
+.toast-error-details {
+  max-height: 126px;
+  overflow: auto;
+  margin: 3px 0 0;
+  padding: 8px;
+  border: 1px solid rgba(255,255,255,.13);
+  border-radius: 7px;
+  color: #e7d6d5;
+  background: rgba(0,0,0,.18);
+  font: 10px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.toast-error-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.toast-error-copy {
+  min-height: 28px;
+  padding: 5px 9px;
+  border: 1px solid rgba(255,255,255,.22);
+  border-radius: 7px;
+  color: #fff;
+  background: rgba(255,255,255,.08);
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.toast-error-close {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: grid;
+  width: 25px;
+  height: 25px;
+  place-items: center;
+  border: 1px solid rgba(255,255,255,.25);
+  border-radius: 7px;
+  color: #fff;
+  background: rgba(0,0,0,.18);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+:root[data-theme="light"] .toast.toast-error {
+  border-color: #e3a2a3;
+  color: #49232a;
+  background: #fff1f0;
+}
+:root[data-theme="light"] .toast-error-title { color: #8d2932; }
+:root[data-theme="light"] .toast-error-message { color: #49232a; }
+:root[data-theme="light"] .toast-error-details {
+  color: #51383a;
+  border-color: #eccaca;
+  background: #fff9f8;
+}
+:root[data-theme="light"] .toast-error-copy,
+:root[data-theme="light"] .toast-error-close {
+  color: #49232a;
+  border-color: #e2bfc0;
+  background: #fff;
+}
