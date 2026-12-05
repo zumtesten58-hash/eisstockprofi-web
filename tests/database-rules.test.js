@@ -394,6 +394,23 @@ test("an authenticated member can run a read-only no-op transaction for diagnost
   assert.equal(result.snapshot.child("gameId").val(), "game-1");
 });
 
+test("new normal-room participants can join as Lightspieler", async () => {
+  const uid = "new-light-player";
+  const db = testEnvironment.authenticatedContext(uid).database();
+  await assertSucceeds(set(ref(db, `${ROOM_PATH}/members/${uid}`), {
+    name: "Lightspieler",
+    role: "scorer",
+    team: "",
+    joinedAt: 200
+  }));
+  const member = await get(ref(db, `${ROOM_PATH}/members/${uid}`));
+  assert.equal(member.child("role").val(), "scorer");
+  await assertSucceeds(set(ref(db, `${ROOM_PATH}/presence/${uid}`), {
+    connected: true,
+    lastSeen: 200
+  }));
+});
+
 test("standard-mode participant can join, set presence and submit points", async () => {
   await testEnvironment.clearDatabase();
   await seedRoom({ extendedMode: false });

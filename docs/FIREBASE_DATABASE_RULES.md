@@ -27,7 +27,7 @@ Die Datei enthält den vollständigen JSON-Wrapper einschließlich des äußeren
 | Lightspieler | Ja | Nein | Nein | Nein |
 | Zuschauer | Nein | Nein | Nein | Nein |
 
-Neue Teilnehmer, die mit dem normalen Raumcode beitreten, werden automatisch als **Lightspieler** aufgenommen. Die Spielleitung kann sie anschließend bei Bedarf zum Spieler hochstufen. Lightspieler dürfen ausschließlich Punkte eintragen. Im erweiterten Modus dürfen Spieler zusätzlich korrigieren und neue Spiele starten. Alte gespeicherte Rollen `deputy` und `referee` bleiben technisch lesbar und verhalten sich in der Oberfläche wie Spieler; Verwaltungs- und Pausenrechte liegen ausschließlich bei der aktuellen Spielleitung.
+Neue Teilnehmer, die mit dem normalen Raumcode beitreten, werden automatisch als **Lightspieler** aufgenommen. Die Datenbankregeln erlauben diese Rolle bereits beim erstmaligen Anlegen des Mitgliedsdatensatzes. Die Spielleitung kann sie anschließend bei Bedarf zum Spieler hochstufen. Lightspieler dürfen ausschließlich Punkte eintragen. Im erweiterten Modus dürfen Spieler zusätzlich korrigieren und neue Spiele starten. Alte gespeicherte Rollen `deputy` und `referee` bleiben technisch lesbar und verhalten sich in der Oberfläche wie Spieler; Verwaltungs- und Pausenrechte liegen ausschließlich bei der aktuellen Spielleitung.
 
 Die App setzt diese Gameplay-Rechte in der Oberfläche um. Die RTDB-Regeln sichern insbesondere den Zugang, die Mitgliedschaft, Zuschauer-Sperre und Pausenstatus. Sie spielen nicht jede Ereignisfolge serverseitig nach und sind daher kein Schutz vor einem absichtlich modifizierten Client.
 

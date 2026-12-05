@@ -55,7 +55,7 @@
         "members": {
           ".read": "auth != null",
           "$uid": {
-            ".write": "auth != null && ((auth.uid === $uid && ((!data.exists() && (newData.child('role').val() === 'member' || newData.child('role').val() === 'player' || newData.child('role').val() === 'viewer' || (newData.child('role').val() === 'owner' && root.child('rooms').child($roomCode).child('meta').child('ownerUid').val() === auth.uid))) || (data.exists() && !newData.exists() && auth.uid !== root.child('rooms').child($roomCode).child('meta').child('ownerUid').val()))) || (auth.uid === root.child('rooms').child($roomCode).child('meta').child('ownerUid').val() && $uid !== root.child('rooms').child($roomCode).child('meta').child('ownerUid').val()))",
+            ".write": "auth != null && ((auth.uid === $uid && ((!data.exists() && (newData.child('role').val() === 'member' || newData.child('role').val() === 'player' || newData.child('role').val() === 'scorer' || newData.child('role').val() === 'viewer' || (newData.child('role').val() === 'owner' && root.child('rooms').child($roomCode).child('meta').child('ownerUid').val() === auth.uid))) || (data.exists() && !newData.exists() && auth.uid !== root.child('rooms').child($roomCode).child('meta').child('ownerUid').val()))) || (auth.uid === root.child('rooms').child($roomCode).child('meta').child('ownerUid').val() && $uid !== root.child('rooms').child($roomCode).child('meta').child('ownerUid').val()))",
             ".validate": "newData.hasChildren(['name', 'role'])",
             "name": {
               ".write": "auth != null && (auth.uid === $uid || auth.uid === root.child('rooms').child($roomCode).child('meta').child('ownerUid').val())",
