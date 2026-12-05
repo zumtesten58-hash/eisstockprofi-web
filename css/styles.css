@@ -118,7 +118,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   border: 2px solid var(--team-color);
   border-radius: 22px;
   background: linear-gradient(150deg, #1a2a38, #121c27 64%);
-  background: linear-gradient(150deg, color-mix(in srgb, var(--team-color) 14%, #14202c), #121c27 64%);
+  background: linear-gradient(150deg, color-mix(in srgb, var(--team-color) 19%, #14202c), #121c27 64%);
   text-align: center;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.025);
 }
@@ -143,14 +143,14 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   border-radius: 12px;
   color: #f4f8fc;
   background: #243444;
-  background: color-mix(in srgb, var(--team-color) 19%, #172431);
+  background: color-mix(in srgb, var(--team-color) 32%, #172431);
   font-size: 14px;
   font-weight: 850;
   cursor: pointer;
 }
 .team-controls-a { --team-color: var(--team-a); }
 .team-controls-b { --team-color: var(--team-b); }
-.stock-button:hover { background: color-mix(in srgb, var(--team-color) 30%, #172431); }
+.stock-button:hover { background: color-mix(in srgb, var(--team-color) 42%, #172431); }
 .stock-button:active { transform: translateY(1px); }
 .stock-button:disabled { opacity: .35; cursor: not-allowed; }
 .history-controls { display: flex; gap: 10px; margin: 13px 0 20px; }
@@ -321,15 +321,6 @@ html, body { scrollbar-width: none; }
 .tv-live-dot { display: inline-block; margin-right: 5px; background: var(--success); vertical-align: middle; }
 .tv-mode .top-actions { display: none; }
 
-.tv-code-visibility-setting {
-  padding: 11px 12px;
-  border: 1px solid #354b5e;
-  border-radius: 11px;
-  background: rgba(31, 49, 65, .55);
-}
-.tv-code-visibility-setting .check-field { margin: 0; }
-.tv-code-visibility-setting .form-hint { margin: 6px 0 0 27px; }
-
 .tv-invite-panel {
   position: fixed;
   z-index: 40;
@@ -354,13 +345,6 @@ html, body { scrollbar-width: none; }
   height: auto;
   aspect-ratio: 1;
   background: #ffffff;
-}
-.tv-invite-code {
-  overflow-wrap: anywhere;
-  color: #14202a;
-  font-size: 17px;
-  font-weight: 950;
-  letter-spacing: .12em;
 }
 .tv-invite-status { color: #506171; font-size: 10px; line-height: 1.35; }
 
@@ -408,7 +392,6 @@ html, body { scrollbar-width: none; }
   .tv-mode .round-points { font-size: clamp(20px, 6vw, 36px); }
   .tv-invite-panel { right: 9px; bottom: 9px; width: min(132px, 34vw); gap: 4px; padding: 7px; border-radius: 9px; }
   .tv-invite-panel > strong { font-size: 11px; }
-  .tv-invite-code { font-size: 11px; }
   .tv-invite-status { font-size: 8px; }
 }
 
@@ -496,7 +479,7 @@ html, body { scrollbar-width: none; }
 }
 :root[data-theme="light"] .team-card {
   color: #17212b;
-  background: linear-gradient(150deg, color-mix(in srgb, var(--team-color) 12%, #fff), #fff 75%);
+  background: linear-gradient(150deg, color-mix(in srgb, var(--team-color) 19%, #fff), #fff 75%);
 }
 :root[data-theme="light"] .team-heading h2 { color: var(--team-color); }
 :root[data-theme="light"] .game-score { color: #17212b; }
@@ -509,9 +492,9 @@ html, body { scrollbar-width: none; }
 :root[data-theme="light"] .role-help > span { color: #64748b; }
 :root[data-theme="light"] .stock-button {
   color: #17212b;
-  background: color-mix(in srgb, var(--team-color) 20%, #fff);
+  background: color-mix(in srgb, var(--team-color) 36%, #fff);
 }
-:root[data-theme="light"] .stock-button:hover { background: color-mix(in srgb, var(--team-color) 32%, #fff); }
+:root[data-theme="light"] .stock-button:hover { background: color-mix(in srgb, var(--team-color) 45%, #fff); }
 :root[data-theme="light"] .text-button { color: #075985; }
 :root[data-theme="light"] .text-button:hover { color: #0369a1; }
 :root[data-theme="light"] .button { color: #17212b; background: #e7edf3; border-color: #cbd5e1; }
@@ -978,3 +961,33 @@ html, body { scrollbar-width: none; }
 .online-diagnostics-disclosure[open] > summary,
 .error-tech-details[open] > summary { margin-bottom: 8px; }
 .error-tech-details .error-dialog-details { margin-top: 8px; }
+
+
+/* TV-Ansicht: keine Trennlinie unter dem Markenkopf. */
+.tv-mode .topbar,
+:root[data-theme="light"] .tv-mode .topbar {
+  border-bottom: 0;
+}
+
+/* Die Teamfarbe soll auch auf den Aktionsflächen eindeutig erkennbar bleiben. */
+.tv-display-settings {
+  display: grid;
+  gap: 8px;
+  padding: 12px 13px;
+  border: 1px solid #344a5d;
+  border-radius: 12px;
+  background: rgba(22, 38, 52, .78);
+}
+.tv-display-settings .field {
+  max-width: 360px;
+}
+.tv-display-settings .field select {
+  max-width: 360px;
+}
+:root[data-theme="light"] .tv-display-settings {
+  border-color: #d2dbe5;
+  background: rgba(255, 255, 255, .92);
+}
+.settings-bottom-actions {
+  margin: 0 20px 20px;
+}

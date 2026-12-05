@@ -8,7 +8,8 @@ const KEYS = Object.freeze({
   localState: "eisstock.local-state.v2",
   roomCache: "eisstock.room-cache.v1",
   localArchive: "eisstock.local-archive.v1",
-  pendingAction: "eisstock.pending-action.v1"
+  pendingAction: "eisstock.pending-action.v1",
+  tvQrMode: "eisstock.tv-qr-mode.v1"
 });
 
 function readJson(key, fallback) {
@@ -108,6 +109,27 @@ export function saveAppearance(appearance) {
     ? appearance.backgroundColor
     : (theme === "light" ? "#f2f5f9" : "#0b1118");
   return writeJson(KEYS.appearance, { theme, backgroundColor });
+}
+
+export function normalizeTvQrMode(value) {
+  return ["manual", "always", "never"].includes(value) ? value : "manual";
+}
+
+export function loadTvQrMode() {
+  const stored = readJson(KEYS.tvQrMode, null);
+  return normalizeTvQrMode(stored?.version === 1 ? stored.value : null);
+}
+
+export function saveTvQrMode(value) {
+  return writeJson(KEYS.tvQrMode, { version: 1, value: normalizeTvQrMode(value) });
+}
+
+// Read-only viewer windows must process their invitation URL even when the
+// normal game tab has already saved the same room code in local storage.
+export function shouldRestoreSavedInviteRoom({ readOnlySession = false, initialJoinCode = "", savedRoomCode = "" } = {}) {
+  const inviteCode = String(initialJoinCode || "").trim();
+  const savedCode = String(savedRoomCode || "").trim();
+  return !readOnlySession && Boolean(inviteCode && savedCode && inviteCode === savedCode);
 }
 
 export function loadProfile() {

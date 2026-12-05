@@ -31,7 +31,11 @@ import {
   saveProfile,
   saveRoomCache,
   saveSession,
-  saveSettings
+  saveSettings,
+  loadTvQrMode,
+  normalizeTvQrMode,
+  saveTvQrMode,
+  shouldRestoreSavedInviteRoom
 } from "./storage.js";
 
 const $ = id => document.getElementById(id);
@@ -52,11 +56,11 @@ let profile = loadProfile();
 let session = loadSession();
 // Ein noch in der URL stehender Einladungs-Code darf beim Neuladen nicht erneut
 // die Namenseingabe erzwingen, wenn genau dieser Raum bereits lokal gespeichert ist.
-const restoreSavedInviteRoom = Boolean(
-  initialJoinCode &&
-  session.roomCode &&
-  normalizeRoomCode(session.roomCode) === initialJoinCode
-);
+const restoreSavedInviteRoom = shouldRestoreSavedInviteRoom({
+  readOnlySession,
+  initialJoinCode,
+  savedRoomCode: normalizeRoomCode(session.roomCode)
+});
 let roomCode = "";
 let state = loadLocalState();
 let stateLoaded = false;
@@ -92,7 +96,8 @@ let ownerIdentityMismatchNotified = false;
 let lastWinnerDialogGameId = "";
 let cachedQrUrl = "";
 let tvQrPendingUrl = "";
-let tvQrVisible = false;
+let tvQrMode = loadTvQrMode();
+let tvQrVisible = tvQrMode === "always";
 let qrLibraryPromise = null;
 let jsQrLibraryPromise = null;
 let pendingJoinCode = "";
@@ -452,7 +457,6 @@ function render() {
     : (onlineError ? "Firebase nicht verfügbar" : (service && connected ? "Firebase verbunden · Online-Raum bereit" : (service ? "Firebase wird verbunden …" : "Lokaler Spielstand")));
   $("connection-extra").textContent = roomCode ? `${Object.keys(members).length} Teilnehmer` : "";
 
-  const scoreAllowed = canScore();
   document.querySelectorAll(".stock-button").forEach(button => {
     button.disabled = !canScoreTeam(button.dataset.team);
   });
@@ -475,9 +479,10 @@ function render() {
     : (state.updatedAt ? `Aktualisiert ${new Date(state.updatedAt).toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" })}` : "Warte auf Aktualisierung …");
   $("team-card-a").classList.toggle("winner-team", Boolean(state.win && tvWinner === "A"));
   $("team-card-b").classList.toggle("winner-team", Boolean(state.win && tvWinner === "B"));
-  $("tv-qr-button").hidden = !(tvMode && roomCode);
-  $("tv-qr-button").textContent = tvQrVisible ? "QR-Code ausblenden" : "QR-Code anzeigen";
-  $("tv-qr-button").setAttribute("aria-expanded", String(tvQrVisible));
+  const tvQrShown = tvQrMode === "always" || (tvQrMode === "manual" && tvQrVisible);
+  $("tv-qr-button").hidden = !(tvMode && roomCode && tvQrMode === "manual");
+  $("tv-qr-button").textContent = tvQrShown ? "QR-Code ausblenden" : "QR-Code anzeigen";
+  $("tv-qr-button").setAttribute("aria-expanded", String(tvQrShown));
   $("tv-theme-button").textContent = appearance.theme === "light" ? "Dunkelmodus" : "Hellmodus";
   $("tv-theme-button").title = appearance.theme === "light" ? "Zum dunklen Design wechseln" : "Zum hellen Design wechseln";
   $("tv-theme-button").setAttribute("aria-label", $("tv-theme-button").title);
@@ -666,6 +671,8 @@ function renderAdvancedPanel() {
   $("pause-game-checkbox").checked = Boolean(meta.paused);
   $("pause-game-checkbox").disabled = !active || !isRoomOwner();
   $("transfer-owner-button").disabled = !isRoomOwner() || Object.keys(members).length < 2;
+  $("tv-qr-display-mode").value = tvQrMode;
+  $("tv-qr-display-mode").disabled = !isRoomOwner();
   renderRoleList();
 }
 
@@ -2194,8 +2201,12 @@ async function drawQrToCanvas(canvas, url, shouldDraw = () => true) {
   return true;
 }
 
+function isTvInvitePanelVisible() {
+  return Boolean(tvMode && roomCode && (tvQrMode === "always" || (tvQrMode === "manual" && tvQrVisible)));
+}
+
 function updateTvInvitePanel() {
-  const visible = Boolean(tvMode && roomCode && tvQrVisible);
+  const visible = isTvInvitePanelVisible();
   const panel = $("tv-invite-panel");
   panel.hidden = !visible;
   if (!visible) {
@@ -2210,13 +2221,13 @@ function updateTvInvitePanel() {
   if (tvQrPendingUrl === url) return;
 
   tvQrPendingUrl = url;
-  drawQrToCanvas(canvas, url, () => tvQrPendingUrl === url && tvMode && roomCode && tvQrVisible)
+  drawQrToCanvas(canvas, url, () => tvQrPendingUrl === url && isTvInvitePanelVisible())
     .then(drawn => {
-      if (drawn && roomCode && tvQrVisible) $("tv-invite-status").textContent = "Scannen, um den Spielstand anzusehen";
+      if (drawn && isTvInvitePanelVisible()) $("tv-invite-status").textContent = "Scannen, um den Spielstand anzusehen";
     })
     .catch(error => {
       console.error("TV-Zuschauer-QR konnte nicht erstellt werden:", error);
-      if (roomCode && tvQrVisible) $("tv-invite-status").textContent = "QR-Code konnte nicht erstellt werden";
+      if (isTvInvitePanelVisible()) $("tv-invite-status").textContent = "QR-Code konnte nicht erstellt werden";
     })
     .finally(() => { if (tvQrPendingUrl === url) tvQrPendingUrl = ""; });
 }
@@ -2303,8 +2314,9 @@ function askJoinConfirmation(invitation) {
   joinConfirmationRequired = true;
   $("detected-room-code").textContent = normalized;
   const nameInput = $("join-display-name");
-  // Jede normale Einladung braucht eine bewusste Namenseingabe.
-  nameInput.value = "";
+  // Den zuletzt bewusst gewählten Anzeigenamen wiederverwenden. Der Beitritt
+  // bleibt bestätigt-pflichtig, aber ein erneutes Eintippen ist nicht nötig.
+  nameInput.value = cleanPlayerName(profile.name);
   nameInput.setCustomValidity("");
   showDialog("confirm-join-dialog");
   requestAnimationFrame(() => nameInput.focus());
@@ -2507,6 +2519,7 @@ function roundRect(context, x, y, width, height, radius) {
 
 function wireEvents() {
   $("settings-button").addEventListener("click", () => showSettings("general"));
+  $("back-to-game-button").addEventListener("click", () => closeDialog("settings-dialog"));
   $("action-dialog-confirm").addEventListener("click", () => settleActionDialog(true));
   $("action-dialog-cancel").addEventListener("click", () => settleActionDialog(false));
   $("action-dialog-close").addEventListener("click", () => settleActionDialog(false));
@@ -2597,7 +2610,36 @@ function wireEvents() {
   $("show-qr-button").addEventListener("click", generateQr);
   $("save-room-title-button").addEventListener("click", saveRoomTitle);
   $("clear-archive-button").addEventListener("click", clearArchiveAction);
-  $("tv-qr-button").addEventListener("click", () => { tvQrVisible = !tvQrVisible; updateTvInvitePanel(); render(); });
+  $("tv-qr-button").addEventListener("click", () => {
+    if (tvQrMode !== "manual") return;
+    tvQrVisible = !tvQrVisible;
+    updateTvInvitePanel();
+    render();
+  });
+  $("tv-qr-display-mode").addEventListener("change", event => {
+    if (!isRoomOwner()) {
+      event.target.value = tvQrMode;
+      return;
+    }
+    const nextMode = normalizeTvQrMode(event.target.value);
+    if (!saveTvQrMode(nextMode)) {
+      event.target.value = tvQrMode;
+      showToast("Die TV-Anzeigeeinstellung konnte auf diesem Gerät nicht gespeichert werden.");
+      return;
+    }
+    tvQrMode = nextMode;
+    tvQrVisible = nextMode === "always";
+    updateTvInvitePanel();
+    render();
+    showToast(nextMode === "always" ? "Der TV-QR-Code wird dauerhaft angezeigt." : nextMode === "never" ? "Der TV-QR-Code bleibt ausgeblendet." : "Der TV-QR-Code kann am Fernseher manuell ein- und ausgeblendet werden.");
+  });
+  window.addEventListener("storage", event => {
+    if (event.key !== "eisstock.tv-qr-mode.v1") return;
+    tvQrMode = loadTvQrMode();
+    tvQrVisible = tvQrMode === "always";
+    updateTvInvitePanel();
+    render();
+  });
   $("qr-share-button").addEventListener("click", shareRoom);
   $("scan-qr-button").addEventListener("click", startScanner);
   $("close-scanner-button").addEventListener("click", () => { stopScanner(); closeDialog("scanner-dialog"); });
