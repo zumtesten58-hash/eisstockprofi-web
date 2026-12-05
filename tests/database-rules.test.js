@@ -199,14 +199,18 @@ test("the complete room-creation transaction used by the app is accepted", async
 test("an authenticated owner can update the updatedAt child through a transaction", async () => {
   const db = testEnvironment.authenticatedContext("owner").database();
   const updatedAtRef = ref(db, `${STATE_PATH}/updatedAt`);
-  const result = await runTransaction(updatedAtRef, current =>
-    Number(current || 0) + 1,
-    { applyLocally: false }
-  );
+  const snapshotBefore = await get(updatedAtRef);
+  const seen = [];
+  const result = await runTransaction(updatedAtRef, current => {
+    seen.push(current);
+    return Number(current || 0) + 1;
+  }, { applyLocally: false });
+  const readback = await get(updatedAtRef);
   assert.equal(result.committed, true, JSON.stringify({
+    seen,
     snapshot: result.snapshot.val(),
-    previous: 100,
-    readback: (await get(updatedAtRef)).val()
+    before: snapshotBefore.val(),
+    readback: readback.val()
   }));
 });
 
@@ -217,7 +221,7 @@ test("an authenticated owner can update a harmless state timestamp through a tra
     if (!current) return;
     return { ...current, updatedAt: Number(current.updatedAt || 0) + 1 };
   }, { applyLocally: false });
-  assert.equal(result.committed, true);
+  assert.equal(result.committed, true, `calls=${updaterCalls}; lastCurrent=${updaterSawCurrent}; computed=${JSON.stringify(computedState)}; snapshot=${JSON.stringify(result.snapshot.val())}`);
 });
 
 test("the exact scoring transaction used by the app works for an owner", async () => {
