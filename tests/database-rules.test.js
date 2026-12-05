@@ -2,7 +2,8 @@ import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
-import { get, ref, runTransaction, serverTimestamp, set, update } from "firebase/database";
+import { get, ref, remove, runTransaction, serverTimestamp, set, update } from "firebase/database";
+import { applyStock, createInitialState, DEFAULT_SETTINGS, normalizeState } from "../js/scoring.js";
 
 const PROJECT_ID = "demo-eisstock-live";
 const ROOM_CODE = "ABCDEF1234";
@@ -121,6 +122,74 @@ after(async () => {
 beforeEach(async () => {
   await testEnvironment.clearDatabase();
   await seedRoom();
+});
+
+test("the complete room-creation transaction used by the app is accepted", async () => {
+  await testEnvironment.clearDatabase();
+  const uid = "new-room-owner";
+  const code = "ZXCVBNM234";
+  const db = testEnvironment.authenticatedContext(uid).database();
+  const createdAt = 1700000000000;
+  const payload = {
+    meta: {
+      schemaVersion: 2,
+      ownerUid: uid,
+      creatorUid: uid,
+      extendedMode: false,
+      paused: false,
+      tvCodeVisible: false,
+      seriesId: "test-series-id",
+      seriesName: "Emulator-Test",
+      createdAt
+    },
+    settings: { ...DEFAULT_SETTINGS },
+    state: normalizeState(createInitialState("create-room-game")),
+    members: {
+      [uid]: { name: "Test-Host", role: "owner", team: "", joinedAt: createdAt }
+    },
+    presence: {},
+    archive: {}
+  };
+
+  // Mirrors createRoom(): read-modify-write transaction at /rooms/{code}.
+  const result = await runTransaction(ref(db, `rooms/${code}`), current =>
+    current === null ? payload : undefined,
+    { applyLocally: false }
+  );
+  assert.equal(result.committed, true);
+  assert.equal(result.snapshot.child("meta/ownerUid").val(), uid);
+  assert.equal(result.snapshot.child("members").child(uid).child("role").val(), "owner");
+  assertSucceeds(get(ref(db, `rooms/${code}/state`)));
+  await assertSucceeds(remove(ref(db, `rooms/${code}`)));
+});
+
+test("the exact scoring transaction used by the app works for an owner", async () => {
+  const db = testEnvironment.authenticatedContext("owner").database();
+  const stateRef = ref(db, STATE_PATH);
+  const eventId = "emulator-score-transaction";
+  const result = await runTransaction(stateRef, current => {
+    if (!current) return;
+    return applyStock(
+      normalizeState(current),
+      "A",
+      1,
+      { ...DEFAULT_SETTINGS },
+      { uid: "owner", name: "Owner" },
+      eventId,
+      200
+    );
+  }, { applyLocally: false });
+
+  assert.equal(result.committed, true);
+  assert.equal(result.snapshot.child("pa").val(), DEFAULT_SETTINGS.p1);
+  assert.equal(result.snapshot.child("events/0/id").val(), eventId);
+});
+
+test("an authenticated member can run a read-only no-op transaction for diagnostics", async () => {
+  const db = testEnvironment.authenticatedContext("owner").database();
+  const result = await runTransaction(ref(db, STATE_PATH), current => current, { applyLocally: false });
+  assert.equal(result.committed, true);
+  assert.equal(result.snapshot.child("gameId").val(), "game-1");
 });
 
 test("standard-mode participant can join, set presence and submit points", async () => {
