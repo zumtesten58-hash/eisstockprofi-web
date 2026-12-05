@@ -1651,10 +1651,7 @@ async function resetSettings() {
 }
 
 async function addStock(team, count) {
-  if (sharedWriteInProgress) {
-    showToast("Die letzte Spielaktion wird noch synchronisiert. Bitte nicht doppelt eintragen.");
-    return;
-  }
+  if (sharedWriteInProgress) return;
   if (roomCode && pendingAction) {
     showToast("Zuerst muss die offene Spielaktion geprüft oder abgeschlossen werden. Es wird nichts doppelt gesendet.");
     return;
@@ -1690,10 +1687,7 @@ async function addStock(team, count) {
 }
 
 async function historyStep(direction) {
-  if (sharedWriteInProgress) {
-    showToast("Die letzte Spielaktion wird noch synchronisiert. Bitte warte auf die Bestätigung.");
-    return;
-  }
+  if (sharedWriteInProgress) return;
   if (roomCode && pendingAction) {
     showToast("Zuerst muss die offene Spielaktion geprüft oder abgeschlossen werden.");
     return;
@@ -1723,10 +1717,7 @@ async function historyStep(direction) {
 }
 
 async function newGame() {
-  if (sharedWriteInProgress) {
-    showToast("Die letzte Spielaktion wird noch synchronisiert. Bitte warte, bevor du ein neues Spiel startest.");
-    return;
-  }
+  if (sharedWriteInProgress) return;
   if (roomCode && pendingAction) {
     showToast("Zuerst muss die offene Spielaktion geprüft oder abgeschlossen werden.");
     return;
