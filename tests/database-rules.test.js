@@ -209,6 +209,68 @@ test("the complete room-creation transaction used by the app is accepted", async
   await assertSucceeds(remove(ref(db, `rooms/${code}`)));
 });
 
+test("newly created host can immediately subscribe and save the first stock", async () => {
+  await testEnvironment.clearDatabase();
+  const uid = "first-game-host";
+  const code = "ZXCVBNM236";
+  const db = testEnvironment.authenticatedContext(uid).database();
+  const createdAt = 1700000000000;
+  const roomPayload = {
+    meta: {
+      schemaVersion: 2,
+      ownerUid: uid,
+      creatorUid: uid,
+      extendedMode: false,
+      paused: false,
+      tvCodeVisible: false,
+      seriesId: "first-game-series",
+      seriesName: "Erster Spieltest",
+      createdAt
+    },
+    settings: { ...DEFAULT_SETTINGS },
+    state: normalizeState(createInitialState("first-game-id")),
+    members: {
+      [uid]: { name: "Host", role: "owner", team: "", joinedAt: createdAt }
+    },
+    presence: {},
+    archive: {}
+  };
+
+  const created = await runTransaction(ref(db, `rooms/${code}`), current =>
+    current === null ? roomPayload : undefined,
+    { applyLocally: false }
+  );
+  assert.equal(created.committed, true);
+
+  const stateRef = ref(db, `rooms/${code}/state`);
+  const watcher = subscribeWithInitialValue(stateRef);
+  const initial = await watcher.initial;
+  assert.equal(initial.child("gameId").val(), "first-game-id");
+
+  try {
+    const eventId = "first-stock-after-room-create";
+    const scored = await runTransaction(stateRef, current => {
+      if (!current) return;
+      return applyStock(
+        normalizeState(current),
+        "A",
+        1,
+        { ...DEFAULT_SETTINGS },
+        { uid, name: "Host" },
+        eventId,
+        1700000000100
+      );
+    }, { applyLocally: false });
+
+    assert.equal(scored.committed, true);
+    assert.equal(scored.snapshot.child("pa").val(), DEFAULT_SETTINGS.p1);
+    assert.equal(scored.snapshot.child("events/0/id").val(), eventId);
+  } finally {
+    watcher.stop();
+    await assertSucceeds(remove(ref(db, `rooms/${code}`)));
+  }
+});
+
 test("an authenticated owner can update the updatedAt child through a transaction after the state listener loads", async () => {
   const db = testEnvironment.authenticatedContext("owner").database();
   const stateRef = ref(db, STATE_PATH);
