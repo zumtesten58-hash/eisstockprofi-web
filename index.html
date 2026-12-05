@@ -203,6 +203,10 @@
         </div>
       </div>
       <div id="online-room-controls" hidden>
+        <div class="room-title-edit" id="room-title-edit" hidden>
+          <label class="field"><span>Raumbezeichnung</span><input id="room-title-input" maxlength="40" placeholder="z. B. Freitagsrunde" autocomplete="off"></label>
+          <button class="button button-secondary" id="save-room-title-button" type="button">Bezeichnung speichern</button>
+        </div>
         <div class="room-code-card">
           <span>DEIN RAUMCODE</span>
           <strong id="room-code-value">----------</strong>
@@ -224,7 +228,8 @@
         <div class="room-admin-actions" id="room-admin-actions">
           <div class="tv-code-visibility-setting" id="tv-code-visibility-setting" hidden>
             <label class="check-field"><input id="tv-code-visible-checkbox" type="checkbox"><span>Beitrittscode und QR-Code im TV-Modus anzeigen</span></label>
-            <p class="form-hint">Standardmäßig ausgeschaltet. Nur die Spielleitung kann diese Anzeige freigeben. Alle anderen können den TV-Modus ohne sichtbaren Gruppencode öffnen.</p>
+            <label class="check-field"><input id="tv-qr-fullscreen-checkbox" type="checkbox"><span>QR-Code auch im Vollbild anzeigen</span></label>
+            <p class="form-hint">TV-QR-Codes öffnen andere Geräte standardmäßig als Zuschauer. Normale Einladungslinks sind zum Mitspielen. Der QR-Code bleibt im Vollbild standardmäßig ausgeblendet.</p>
           </div>
           <button class="button button-secondary full-width" id="tv-mode-button" type="button">TV-Ansicht in neuem Fenster öffnen</button>
           <button class="button button-quiet full-width" id="copy-tv-link-button" type="button">TV-Link für Smart-TV kopieren</button>
@@ -250,25 +255,25 @@
         <div class="role-help">
           <strong>Was dürfen die Rollen im erweiterten Modus?</strong>
           <ul>
-            <li><b>Spielleitung:</b> verwaltet den Raum, Teilnehmer, Rollen und gemeinsame Spieleinstellungen. Darf zählen, korrigieren und neue Spiele starten.</li>
-            <li><b>Stellvertreter:</b> verwaltet Teilnehmer und Rollen, darf zählen, korrigieren, neue Spiele starten und pausieren. Gemeinsame Spieleinstellungen bleiben der Spielleitung vorbehalten.</li>
-            <li><b>Schiedsrichter:</b> darf zählen, Einträge korrigieren, neue Spiele starten und pausieren.</li>
-            <li><b>Punktezähler:</b> trägt Punkte für beide Teams ein und darf abgeschlossene Spiele ins Archiv übernehmen.</li>
-            <li><b>Spieler:</b> trägt Punkte für beide Teams ein, kann aber keine Korrekturen oder Spielstarts durchführen.</li>
+            <li><b>Spielleitung:</b> verwaltet Raum, Teilnehmer, Rollen und Einstellungen. Darf zählen, korrigieren, neue Spiele starten und pausieren.</li>
+            <li><b>Stellvertreter:</b> verwaltet Teilnehmer und Rollen. Darf zählen, korrigieren, neue Spiele starten und pausieren.</li>
+            <li><b>Schiedsrichter:</b> darf zählen, korrigieren, neue Spiele starten und pausieren.</li>
+            <li><b>Spieler:</b> darf für beide Teams zählen, Korrekturen durchführen und neue Spiele starten. Darf nicht pausieren.</li>
+            <li><b>Leitspieler:</b> darf für beide Teams zählen, aber keine Korrekturen durchführen oder neue Spiele starten.</li>
             <li><b>Zuschauer:</b> sieht den Spielstand, kann aber nichts verändern.</li>
           </ul>
-          <span>Spieler und Punktezähler können beide Teams beschreiben. Nur der Punktezähler darf zusätzlich abgeschlossene Spiele ins Archiv übernehmen. Teamnamen werden pro Spiel gespeichert; eine Mannschaft gilt nicht automatisch über mehrere Spiele hinweg als dieselbe.</span>
+          <span>Abgeschlossene Spiele werden nach einem Sieg automatisch im Archiv gespeichert. Dafür muss niemand eine besondere Rolle erhalten.</span>
         </div>
         <ul class="member-list role-list" id="role-list"></ul>
       </div>
       <div class="archive-block">
-        <div class="member-heading"><strong>Spielarchiv</strong><span id="archive-count">0 Spiele</span></div>
+        <div class="member-heading archive-heading"><strong>Spielarchiv</strong><span id="archive-count">0 Spiele</span><button class="button button-quiet" id="clear-archive-button" type="button">Archiv leeren</button></div>
+        <p class="form-hint archive-explainer">Hier werden abgeschlossene Spiele mit Ergebnis und Datum gesammelt. Das laufende Spiel wird durch das Leeren nicht verändert.</p>
         <div id="archive-list" class="archive-list"></div>
       </div>
       <div class="stats-row" id="stats-row">
         <div><strong id="stat-games">0</strong><span>Spiele</span></div>
         <div><strong id="stat-average-duration">–</strong><span>Ø Spieldauer</span></div>
-        <div><strong id="stat-average-score">–</strong><span>Ø Spielpunkte gesamt</span></div>
       </div>
     </section>
   </dialog>
