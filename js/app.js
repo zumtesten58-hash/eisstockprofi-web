@@ -35,6 +35,8 @@ import {
 } from "./storage.js";
 
 const $ = id => document.getElementById(id);
+const MAX_ARCHIVE_ITEMS = 20;
+const MAX_MEASURED_GAME_DURATION_MS = 8 * 60 * 60 * 1000;
 const query = new URLSearchParams(location.search);
 const tvMode = query.get("tv") === "1";
 const initialJoinCode = normalizeRoomCode(query.get("join") || "");
@@ -99,6 +101,8 @@ let sharedWriteInProgress = false;
 let invitationPromptDismissed = false;
 const archiveWritesInProgress = new Set();
 const archiveFailureNotified = new Set();
+let archiveUnsubscribe = null;
+let archivePruneInProgress = false;
 
 function hideToast() {
   const toast = $("toast");
@@ -260,7 +264,7 @@ function settleActionDialog(accepted) {
 }
 
 function showSettings(tab = "general") {
-  if (tvMode) return;
+  if (tvMode && !isRoomOwner()) return;
   fillSettingsForm();
   setSettingsTab(tab);
   showDialog("settings-dialog");
@@ -359,9 +363,7 @@ function isOnlyRemainingMember() {
 }
 
 function canManageRoom() {
-  if (!roomCode || tvMode) return false;
-  const role = currentRole();
-  return meta.extendedMode ? ["owner", "deputy"].includes(role) : isRoomOwner();
+  return Boolean(roomCode && isRoomOwner());
 }
 
 function canScore() {
@@ -396,10 +398,10 @@ function canReset() {
 
 function roleLabel(role) {
   return ({
-    owner: "Spielleiter",
-    deputy: "Stellvertreter",
-    referee: "Schiedsrichter",
-    scorer: "Leitspieler",
+    owner: "Spielleitung",
+    deputy: "Spieler",
+    referee: "Spieler",
+    scorer: "Lightspieler",
     player: "Spieler",
     member: "Spieler",
     viewer: "Zuschauer"
@@ -460,7 +462,7 @@ function render() {
   $("history-controls").hidden = tvMode && !canCorrect();
   $("event-panel").hidden = tvMode;
   $("app-footer").hidden = tvMode;
-  $("top-actions").hidden = tvMode;
+  $("top-actions").hidden = tvMode && !isRoomOwner();
   $("tv-actions").hidden = !tvMode;
   $("tv-footer").hidden = !tvMode;
   const tvWinner = getWinner(state);
@@ -482,6 +484,7 @@ function render() {
   $("tv-theme-button").textContent = appearance.theme === "light" ? "Dunkelmodus" : "Hellmodus";
   $("tv-theme-button").title = appearance.theme === "light" ? "Zum dunklen Design wechseln" : "Zum hellen Design wechseln";
   $("tv-theme-button").setAttribute("aria-label", $("tv-theme-button").title);
+  $("tv-fullscreen-controls").hidden = !(tvMode && isFullscreen);
 
   renderEventHistory();
   renderOnlinePanel();
@@ -589,7 +592,7 @@ function renderOnlinePanel() {
   $("advanced-entry").hidden = !active || meta.extendedMode || !isRoomOwner();
   $("advanced-mode-state").textContent = meta.extendedMode ? "Erweiterter Modus ist aktiv" : "Erweiterter Modus ist ausgeschaltet";
   $("room-admin-actions").hidden = !active;
-  const canShowTvCodeSetting = active && !tvMode && isRoomOwner();
+  const canShowTvCodeSetting = active && isRoomOwner();
   $("tv-code-visibility-setting").hidden = !canShowTvCodeSetting;
   $("tv-code-visible-checkbox").checked = meta.tvCodeVisible === true;
   $("tv-code-visible-checkbox").disabled = !connected || !canShowTvCodeSetting;
@@ -670,7 +673,7 @@ function renderAdvancedPanel() {
   $("advanced-controls").hidden = !active;
   $("advanced-mode-state").textContent = active ? "Erweiterter Modus ist aktiv" : "Erweiterter Modus ist ausgeschaltet";
   $("pause-game-checkbox").checked = Boolean(meta.paused);
-  $("pause-game-checkbox").disabled = !active || !["owner", "deputy", "referee"].includes(currentRole());
+  $("pause-game-checkbox").disabled = !active || !isRoomOwner();
   $("transfer-owner-button").disabled = !isRoomOwner() || Object.keys(members).length < 2;
   renderRoleList();
 }
@@ -691,7 +694,7 @@ function renderRoleList() {
     if (memberUid === meta.ownerUid) {
       const ownerTag = document.createElement("span");
       ownerTag.className = "role-chip";
-      ownerTag.textContent = "Spielleiter";
+      ownerTag.textContent = "Spielleitung";
       item.append(ownerTag);
     } else {
       const roleSelect = document.createElement("select");
@@ -701,8 +704,7 @@ function renderRoleList() {
       roleSelect.dataset.memberField = "role";
       roleSelect.disabled = !canEdit;
       const roleOptions = [
-        ["player", "Spieler"], ["scorer", "Leitspieler (nur Punkte)"], ["referee", "Schiedsrichter"],
-        ["deputy", "Stellvertreter"], ["viewer", "Zuschauer"]
+        ["player", "Spieler"], ["scorer", "Lightspieler (nur Punkte)"], ["viewer", "Zuschauer"]
       ];
       for (const [value, label] of roleOptions) {
         const option = document.createElement("option");
@@ -710,7 +712,7 @@ function renderRoleList() {
         option.textContent = label;
         roleSelect.append(option);
       }
-      roleSelect.value = ["player", "scorer", "referee", "deputy", "viewer"].includes(member.role) ? member.role : "player";
+      roleSelect.value = ["player", "scorer", "viewer"].includes(member.role) ? member.role : "player";
       item.append(roleSelect);
 
       if (canEdit) {
@@ -739,6 +741,50 @@ function combinedArchive() {
     );
 }
 
+function stopArchiveSubscription() {
+  if (archiveUnsubscribe) archiveUnsubscribe();
+  archiveUnsubscribe = null;
+}
+
+function syncArchiveSubscription() {
+  const canReadArchive = Boolean(roomCode && service && currentMember() && currentRole() !== "viewer");
+  if (!canReadArchive) {
+    stopArchiveSubscription();
+    remoteArchive = {};
+    renderArchive();
+    return;
+  }
+  if (archiveUnsubscribe) return;
+
+  const subscribedCode = roomCode;
+  archiveUnsubscribe = service.subscribeArchive(
+    subscribedCode,
+    value => {
+      if (roomCode !== subscribedCode) return;
+      remoteArchive = value || {};
+      renderArchive();
+      void pruneRemoteArchiveIfNeeded();
+    },
+    error => reportOnlineError(error, { operation: "Spielarchiv live lesen" })
+  );
+}
+
+async function pruneRemoteArchiveIfNeeded() {
+  if (!roomCode || !service || !connected || !isRoomOwner() || archivePruneInProgress) return;
+  const count = Object.values(remoteArchive || {}).filter(item => item && typeof item === "object").length;
+  if (count <= MAX_ARCHIVE_ITEMS) return;
+
+  const targetCode = roomCode;
+  archivePruneInProgress = true;
+  try {
+    await service.pruneArchive(targetCode, MAX_ARCHIVE_ITEMS);
+  } catch (error) {
+    reportOnlineError(error, { operation: "Spielarchiv automatisch aufräumen" });
+  } finally {
+    archivePruneInProgress = false;
+  }
+}
+
 function formatDuration(milliseconds) {
   if (!Number.isFinite(milliseconds) || milliseconds < 0) return "–";
   const totalMinutes = Math.round(milliseconds / 60000);
@@ -750,25 +796,27 @@ function formatDuration(milliseconds) {
 
 function renderArchive() {
   const archiveItems = combinedArchive();
-  $("archive-count").textContent = `${archiveItems.length} Spiele`;
-  $("stat-games").textContent = archiveItems.length;
+  const visibleArchiveItems = archiveItems.slice(0, MAX_ARCHIVE_ITEMS);
+  const archiveRestricted = Boolean(roomCode && currentRole() === "viewer");
+  $("archive-block").hidden = archiveRestricted;
+  $("stats-row").hidden = archiveRestricted;
+  $("archive-count").textContent = `${visibleArchiveItems.length} Spiele${archiveItems.length > MAX_ARCHIVE_ITEMS ? " (letzte 20)" : ""}`;
+  $("stat-games").textContent = visibleArchiveItems.length;
 
-  // Keine dauerhafte Team-A/Team-B-Identität unterstellen: Die Teams können
-  // von Spiel zu Spiel wechseln. Deshalb nur spielübergreifende Kennzahlen,
-  // die aus den gespeicherten Einzelpartien zuverlässig ableitbar sind.
-  const timedGames = archiveItems.filter(item =>
-    Number.isFinite(item.startedAt) &&
-    Number.isFinite(item.finishedAt) &&
-    item.finishedAt >= item.startedAt
-  );
+  // Lange Leerlaufzeiten zwischen Start und Ende sind keine echte Spieldauer.
+  const timedGames = archiveItems.filter(item => {
+    const duration = Number(item.finishedAt) - Number(item.startedAt);
+    return Number.isFinite(duration) && duration >= 0 && duration <= MAX_MEASURED_GAME_DURATION_MS;
+  });
   const averageDuration = timedGames.length
-    ? timedGames.reduce((sum, item) => sum + item.finishedAt - item.startedAt, 0) / timedGames.length
+    ? timedGames.reduce((sum, item) => sum + Number(item.finishedAt) - Number(item.startedAt), 0) / timedGames.length
     : null;
   $("stat-average-duration").textContent = averageDuration === null ? "–" : formatDuration(averageDuration);
+  $("stat-average-duration").title = "Laufzeiten über 8 Stunden werden wegen möglicher Leerlaufzeiten nicht in den Durchschnitt eingerechnet.";
 
   const list = $("archive-list");
   list.replaceChildren();
-  if (!archiveItems.length) {
+  if (!visibleArchiveItems.length) {
     const empty = document.createElement("p");
     empty.className = "form-hint";
     empty.textContent = "Abgeschlossene Spiele erscheinen hier.";
@@ -776,7 +824,7 @@ function renderArchive() {
     return;
   }
 
-  archiveItems.slice(0, 20).forEach(item => {
+  visibleArchiveItems.forEach(item => {
     const row = document.createElement("div");
     row.className = "archive-item";
 
@@ -807,8 +855,9 @@ function renderArchive() {
       ? new Date(item.finishedAt).toLocaleString("de-AT", { dateStyle: "short", timeStyle: "short" })
       : "Datum unbekannt";
     const duration = document.createElement("span");
-    duration.textContent = Number.isFinite(item.startedAt) && Number.isFinite(item.finishedAt)
-      ? formatDuration(item.finishedAt - item.startedAt)
+    const elapsed = Number(item.finishedAt) - Number(item.startedAt);
+    duration.textContent = Number.isFinite(item.startedAt) && Number.isFinite(item.finishedAt) && elapsed >= 0
+      ? (elapsed <= MAX_MEASURED_GAME_DURATION_MS ? formatDuration(elapsed) : "Dauer nicht erfasst")
       : "";
     metaInfo.append(date, duration);
     row.append(main, metaInfo);
@@ -837,6 +886,7 @@ async function archiveFinishedGame() {
     archiveWritesInProgress.add(archiveKey);
     try {
       await service.archiveFinishedGame(roomCode, state, meta, settings, members);
+      await pruneRemoteArchiveIfNeeded();
       archiveFailureNotified.delete(archiveKey);
     } catch (error) {
       // render() can run for every live update. Show a failed archive write only
@@ -889,6 +939,7 @@ function toggleTvTheme() {
 function updateFullscreenUi() {
   const isFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
   document.body.classList.toggle("tv-fullscreen", Boolean(tvMode && isFullscreen));
+  $("tv-fullscreen-controls").hidden = !(tvMode && isFullscreen);
   $("fullscreen-button").textContent = isFullscreen ? "Vollbild beenden" : "Vollbild";
   // Der QR-Code bleibt im Vollbild standardmäßig ausgeblendet; die Spielleitung
   // kann diese Anzeige in den Online-Raumeinstellungen ausdrücklich erlauben.
@@ -1064,6 +1115,7 @@ function activateRoom(code, { alreadyJoined = false } = {}) {
   const normalized = normalizeRoomCode(code);
   if (!/^(?:[A-Z0-9]{6,12}|[A-Za-z0-9!_-]{8})$/.test(normalized)) throw new Error("Der Raumcode ist ungültig.");
   if (roomUnsubscribe) roomUnsubscribe();
+  stopArchiveSubscription();
   roomCode = normalized;
   if (!tvMode) {
     session = { roomCode };
@@ -1080,7 +1132,7 @@ function activateRoom(code, { alreadyJoined = false } = {}) {
 
   if (service) {
     roomUnsubscribe = service.subscribe(normalized, {
-      onMeta: value => { meta = value || {}; render(); },
+      onMeta: value => { meta = value || {}; render(); void pruneRemoteArchiveIfNeeded(); },
       onSettings: value => {
         settings = { ...DEFAULT_SETTINGS, ...(value || {}) };
         saveSettings(settings);
@@ -1095,9 +1147,8 @@ function activateRoom(code, { alreadyJoined = false } = {}) {
         reconcilePendingActionFromSnapshot(state);
         render();
       },
-      onMembers: value => { members = value || {}; render(); },
+      onMembers: value => { members = value || {}; syncArchiveSubscription(); render(); },
       onPresence: value => { presence = value || {}; renderMemberList(); },
-      onArchive: value => { remoteArchive = value || {}; renderArchive(); },
       onRoomMissing: () => handleRoomDeleted(),
       onError: error => reportOnlineError(error)
     });
@@ -1118,6 +1169,7 @@ function handleRoomDeleted() {
   if (!roomCode) return;
   if (roomUnsubscribe) roomUnsubscribe();
   roomUnsubscribe = null;
+  stopArchiveSubscription();
   stateLoaded = false;
   roomCode = "";
   meta = {};
@@ -1661,7 +1713,7 @@ async function saveSettingsAction() {
       settings = next;
       saveSettings(settings);
       const seriesName = $("series-name").value.trim().slice(0, 40);
-      if (isRoomOwner() || currentRole() === "deputy") await service.setMeta(roomCode, "seriesName", seriesName);
+      if (isRoomOwner()) await service.setMeta(roomCode, "seriesName", seriesName);
     } else {
       settings = next;
       saveSettings(settings);
@@ -1680,7 +1732,7 @@ async function saveSettingsAction() {
 
 async function saveRoomTitle() {
   if (!roomCode || !service || !connected || !canManageRoom()) {
-    showToast("Nur die verbundene Spielleitung oder Stellvertretung kann die Raumbezeichnung ändern.");
+    showToast("Nur die verbundene Spielleitung kann die Raumbezeichnung ändern.");
     return;
   }
   const input = $("room-title-input");
@@ -1852,7 +1904,10 @@ async function newGame() {
 
     const newGameId = crypto.randomUUID();
     if (roomCode) {
-      if (state.win) await service.archiveFinishedGame(roomCode, state, meta, settings, members);
+      if (state.win) {
+        await service.archiveFinishedGame(roomCode, state, meta, settings, members);
+        await pruneRemoteArchiveIfNeeded();
+      }
       const saved = await commitOnlineAction("new-game", { newGameId }, "Neues Spiel speichern");
       if (!saved) return;
     } else {
@@ -1876,7 +1931,7 @@ async function enableAdvancedMode() {
   if (!isRoomOwner() || !connected) return;
   const confirmed = await askActionDialog({
     title: "Erweiterten Modus aktivieren?",
-    message: "Du kannst danach Rollen für Spielleitung, Stellvertretung, Schiedsrichter, Spieler, Leitspieler und Zuschauer vergeben. Spieler dürfen zählen, korrigieren und neue Spiele starten; Leitspieler dürfen nur zählen.",
+    message: "Du kannst danach die Rollen Spieler, Lightspieler und Zuschauer vergeben. Die Spielleitung verwaltet zusätzlich Raum, Einstellungen und Pause.",
     confirmLabel: "Erweiterten Modus aktivieren"
   });
   if (!confirmed) return;
@@ -1941,7 +1996,7 @@ async function transferOwnership() {
 }
 
 async function togglePause(paused) {
-  if (!roomCode || !["owner", "deputy", "referee"].includes(currentRole())) return;
+  if (!roomCode || !isRoomOwner()) return;
   try {
     await service.setMeta(roomCode, "paused", Boolean(paused));
     showToast(paused ? "Punkteingaben pausiert." : "Spiel fortgesetzt.");
@@ -1986,6 +2041,7 @@ async function leaveRoom() {
   }
   if (roomUnsubscribe) roomUnsubscribe();
   roomUnsubscribe = null;
+  stopArchiveSubscription();
   roomCode = "";
   connected = Boolean(connected);
   membershipEnsuredCode = "";
@@ -2393,6 +2449,32 @@ async function enterTvMode() {
   else opened.opener = null;
 }
 
+function exitTvMode() {
+  if (!tvMode) return;
+  try { wakeLock?.release(); } catch { /* ignorieren */ }
+  wakeLock = null;
+
+  const destination = new URL(location.href);
+  destination.searchParams.delete("tv");
+  destination.searchParams.delete("viewer");
+  if (roomCode) destination.searchParams.set("join", roomCode);
+  else destination.searchParams.delete("join");
+
+  if (isRoomOwner() && roomCode) {
+    session = { roomCode };
+    saveSession(session);
+    const ownName = cleanPlayerName(currentMember()?.name);
+    if (ownName) {
+      profile = { name: ownName };
+      saveProfile(profile);
+    }
+  } else if (roomCode) {
+    destination.searchParams.set("viewer", "1");
+  }
+  destination.hash = "";
+  location.replace(destination.toString());
+}
+
 async function toggleFullscreen() {
   try {
     const currentFullscreen = document.fullscreenElement || document.webkitFullscreenElement;
@@ -2692,6 +2774,8 @@ function wireEvents() {
   $("delete-room-button").addEventListener("click", deleteCurrentRoom);
   $("tv-mode-button").addEventListener("click", enterTvMode);
   $("fullscreen-button").addEventListener("click", toggleFullscreen);
+  $("tv-fullscreen-controls").addEventListener("click", toggleFullscreen);
+  $("tv-exit-button").addEventListener("click", exitTvMode);
   $("tv-theme-button").addEventListener("click", toggleTvTheme);
   $("winner-new-game-button").addEventListener("click", () => { closeDialog("winner-dialog"); newGame(); });
   $("export-image-button").addEventListener("click", exportResultImage);

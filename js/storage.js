@@ -176,11 +176,11 @@ export function saveRoomCache(code, value) {
 export function loadLocalArchive() {
   const stored = readJson(KEYS.localArchive, null);
   const value = Array.isArray(stored) ? stored : stored?.value;
-  return Array.isArray(value) ? value.slice(-100) : [];
+  return Array.isArray(value) ? value.slice(-20) : [];
 }
 
 export function saveLocalArchive(archive) {
-  return writeJson(KEYS.localArchive, { version: 1, value: archive.slice(-100) });
+  return writeJson(KEYS.localArchive, { version: 1, value: archive.slice(-20) });
 }
 
 export function loadPendingAction() {

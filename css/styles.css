@@ -950,3 +950,11 @@ html, body { scrollbar-width: none; }
   .archive-heading { flex-wrap: wrap; }
   .archive-heading > button { margin-left: 0; }
 }
+
+
+/* TV-Verwaltung: Eine übertragene Spielleitung darf die TV-Ansicht verwalten. */
+.tv-mode #top-actions:not([hidden]) { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-start; gap: 7px; }
+.tv-mode #top-actions:not([hidden]) .button { min-height: 40px; padding: 8px 11px; }
+.tv-fullscreen-controls { position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); z-index: 10000; box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+.tv-mode.tv-fullscreen .tv-fullscreen-controls:not([hidden]) { display: inline-flex !important; }
+@media (max-width: 650px) { .tv-mode #top-actions:not([hidden]) { flex: 1 1 100%; justify-content: flex-start; flex-wrap: wrap; } }

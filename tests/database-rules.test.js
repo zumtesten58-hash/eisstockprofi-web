@@ -584,16 +584,19 @@ test("owner can transfer ownership with one atomic multi-location write", async 
   await assertSucceeds(update(ref(ownerDb, ROOM_PATH), {
     "meta/ownerUid": "player",
     "members/player/role": "owner",
-    "members/owner/role": "deputy"
+    "members/owner/role": "player
   }));
 
   const saved = await get(ref(ownerDb, ROOM_PATH));
   assert.equal(saved.child("meta/ownerUid").val(), "player");
   assert.equal(saved.child("members/player/role").val(), "owner");
-  assert.equal(saved.child("members/owner/role").val(), "deputy");
+  assert.equal(saved.child("members/owner/role").val(), "player");
 
   const newOwnerDb = testEnvironment.authenticatedContext("player").database();
   await assertSucceeds(set(ref(newOwnerDb, `${ROOM_PATH}/meta/tvCodeVisible`), true));
+  await assertSucceeds(set(ref(newOwnerDb, `${ROOM_PATH}/meta/paused`), true));
+  const formerOwnerDb = testEnvironment.authenticatedContext("owner").database();
+  await assertFails(set(ref(formerOwnerDb, `${ROOM_PATH}/meta/paused`), false));
 });
 
 test("current owner cannot assign an additional owner without an atomic ownership transfer", async () => {
@@ -795,6 +798,61 @@ test("room owner can clear the archive but ordinary members cannot", async () =>
   });
   const playerDb = testEnvironment.authenticatedContext("player").database();
   await assertFails(remove(ref(playerDb, `${ROOM_PATH}/archive`)));
+});
+
+test("only the current owner can change room rules, participant roles and pause", async () => {
+  const ownerDb = testEnvironment.authenticatedContext("owner").database();
+  const deputyDb = testEnvironment.authenticatedContext("deputy").database();
+  const refereeDb = testEnvironment.authenticatedContext("referee").database();
+
+  await assertSucceeds(set(ref(ownerDb, `${ROOM_PATH}/meta/paused`), true));
+  await assertFails(set(ref(deputyDb, `${ROOM_PATH}/meta/paused`), false));
+  await assertFails(set(ref(refereeDb, `${ROOM_PATH}/meta/paused`), false));
+  await assertFails(set(ref(deputyDb, `${ROOM_PATH}/meta/seriesName`), "Nicht erlaubt"));
+  await assertFails(set(ref(deputyDb, `${ROOM_PATH}/settings/na`), "Anderes Team"));
+  await assertFails(set(ref(deputyDb, `${ROOM_PATH}/members/player/role`), "viewer"));
+});
+
+test("archive can be read by active players but not by TV viewers", async () => {
+  const playerDb = testEnvironment.authenticatedContext("player").database();
+  const viewerDb = testEnvironment.authenticatedContext("viewer").database();
+  await assertSucceeds(get(ref(playerDb, `${ROOM_PATH}/archive`)));
+  await assertFails(get(ref(viewerDb, `${ROOM_PATH}/archive`)));
+});
+
+test("room owner can transactionally retain only the newest 20 archive entries", async () => {
+  await testEnvironment.withSecurityRulesDisabled(async context => {
+    const entries = {};
+    for (let index = 0; index < 25; index++) {
+      const gameId = `game-${index}`;
+      entries[gameId] = {
+        gameId,
+        seriesId: "series-1",
+        seriesName: "Test",
+        roomCode: ROOM_CODE,
+        startedAt: 1000 + index,
+        finishedAt: 2000 + index,
+        score: { ga: 3, gb: 0 },
+        winner: "A",
+        teamA: "Team A",
+        teamB: "Team B"
+      };
+    }
+    await set(ref(context.database(), `${ROOM_PATH}/archive`), entries);
+  });
+
+  const ownerDb = testEnvironment.authenticatedContext("owner").database();
+  const result = await runTransaction(ref(ownerDb, `${ROOM_PATH}/archive`), current => {
+    const newest = Object.entries(current || {})
+      .sort((a, b) => b[1].finishedAt - a[1].finishedAt)
+      .slice(0, 20);
+    return Object.fromEntries(newest);
+  }, { applyLocally: false });
+
+  assert.equal(result.committed, true);
+  assert.equal(Object.keys(result.snapshot.val() || {}).length, 20);
+  assert.equal(result.snapshot.child("game-24").exists(), true);
+  assert.equal(result.snapshot.child("game-0").exists(), false);
 });
 
 test("room owner can rename the room and configure the TV fullscreen QR", async () => {

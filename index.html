@@ -30,6 +30,7 @@
         <button class="button button-quiet" id="tv-theme-button" type="button" aria-label="Helles Design einschalten">Hell</button>
         <button class="button button-quiet" id="tv-qr-button" type="button" hidden>Einladung / QR</button>
         <button class="button button-primary" id="fullscreen-button" type="button">Vollbild</button>
+        <button class="button button-quiet" id="tv-exit-button" type="button">TV-Modus verlassen</button>
       </div>
     </header>
 
@@ -131,6 +132,7 @@
       <span class="tv-invite-code" id="tv-invite-code"></span>
       <span class="tv-invite-status" id="tv-invite-status" aria-live="polite">QR-Code zum Beitreten</span>
     </aside>
+    <button class="button button-primary tv-fullscreen-controls" id="tv-fullscreen-controls" type="button" hidden>Steuerung öffnen</button>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -245,7 +247,7 @@
     <section class="dialog-section" id="section-advanced" data-section="advanced" hidden>
       <div class="online-status-card">
         <strong id="advanced-mode-state">Erweiterter Modus ist ausgeschaltet</strong>
-        <span>Nur der Raumersteller kann den Modus aktivieren. Rollenänderungen gelten sofort für alle Geräte.</span>
+        <span>Nur die aktuelle Spielleitung kann den Modus aktivieren. Rollenänderungen gelten sofort für alle Geräte.</span>
       </div>
       <div id="advanced-controls" hidden>
         <div class="advanced-toolbar">
@@ -255,20 +257,18 @@
         <div class="role-help">
           <strong>Was dürfen die Rollen im erweiterten Modus?</strong>
           <ul>
-            <li><b>Spielleitung:</b> verwaltet Raum, Teilnehmer, Rollen und Einstellungen. Darf zählen, korrigieren, neue Spiele starten und pausieren.</li>
-            <li><b>Stellvertreter:</b> verwaltet Teilnehmer und Rollen. Darf zählen, korrigieren, neue Spiele starten und pausieren.</li>
-            <li><b>Schiedsrichter:</b> darf zählen, korrigieren, neue Spiele starten und pausieren.</li>
-            <li><b>Spieler:</b> darf für beide Teams zählen, Korrekturen durchführen und neue Spiele starten. Darf nicht pausieren.</li>
-            <li><b>Leitspieler:</b> darf für beide Teams zählen, aber keine Korrekturen durchführen oder neue Spiele starten.</li>
+            <li><b>Spielleitung:</b> verwaltet Raum, Teilnehmer, Rollen, Teamnamen, Wertung und alle Spieleinstellungen. Darf zählen, korrigieren, neue Spiele starten und pausieren.</li>
+            <li><b>Spieler:</b> darf für beide Teams zählen, Korrekturen durchführen und neue Spiele starten. Darf nicht pausieren oder die Regeln ändern.</li>
+            <li><b>Lightspieler:</b> darf für beide Teams Punkte zählen, aber keine Korrekturen durchführen oder neue Spiele starten.</li>
             <li><b>Zuschauer:</b> sieht den Spielstand, kann aber nichts verändern.</li>
           </ul>
-          <span>Abgeschlossene Spiele werden nach einem Sieg automatisch im Archiv gespeichert. Dafür muss niemand eine besondere Rolle erhalten.</span>
+          <span>Abgeschlossene Spiele werden automatisch gespeichert. Das Archiv behält höchstens die letzten 20 Spiele; ältere Einträge werden automatisch aufgeräumt.</span>
         </div>
         <ul class="member-list role-list" id="role-list"></ul>
       </div>
-      <div class="archive-block">
+      <div class="archive-block" id="archive-block">
         <div class="member-heading archive-heading"><strong>Spielarchiv</strong><span id="archive-count">0 Spiele</span><button class="button button-quiet" id="clear-archive-button" type="button">Archiv leeren</button></div>
-        <p class="form-hint archive-explainer">Hier werden abgeschlossene Spiele mit Ergebnis und Datum gesammelt. Das laufende Spiel wird durch das Leeren nicht verändert.</p>
+        <p class="form-hint archive-explainer">Gespeichert bleiben maximal die letzten 20 abgeschlossenen Spiele. Laufzeiten über 8 Stunden werden wegen möglicher Leerlaufzeiten nicht als Spieldauer gewertet. Das laufende Spiel bleibt unverändert.</p>
         <div id="archive-list" class="archive-list"></div>
       </div>
       <div class="stats-row" id="stats-row">

@@ -270,8 +270,15 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
     });
     listen("members", value => handlers.onMembers?.(value || {}));
     listen("presence", value => handlers.onPresence?.(value || {}));
-    listen("archive", value => handlers.onArchive?.(value || {}));
     return () => removers.splice(0).forEach(unsubscribe => unsubscribe());
+  }
+
+  function subscribeArchive(code, callback, onError) {
+    return onValue(ref(db, `${path(code)}/archive`), snapshot => {
+      callback(snapshot.val() || {});
+    }, error => {
+      onError?.(annotateFirebaseOperation(error, "Live-Daten lesen (archive)", `${path(code)}/archive`));
+    });
   }
 
   function watchConnection(callback) {
@@ -350,7 +357,7 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
         update(roomRef(code), {
           "meta/ownerUid": newOwnerUid,
           [`members/${newOwnerUid}/role`]: "owner",
-          [`members/${currentOwnerUid}/role`]: "deputy"
+          [`members/${currentOwnerUid}/role`]: "player"
         })
       );
     } catch (writeError) {
@@ -716,6 +723,25 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
     );
   }
 
+  async function pruneArchive(code, maxEntries = 20) {
+    const archiveRef = ref(db, `${path(code)}/archive`);
+    const limit = Math.max(1, Math.min(100, Math.floor(Number(maxEntries) || 20)));
+    await runOperation("Spielarchiv automatisch begrenzen", `${path(code)}/archive`, () =>
+      runTransaction(archiveRef, current => {
+        if (!current || typeof current !== "object") return;
+        const entries = Object.entries(current)
+          .filter(([, item]) => item && typeof item === "object")
+          .sort((a, b) =>
+            (Number(b[1].finishedAt) || 0) - (Number(a[1].finishedAt) || 0) ||
+            (Number(b[1].startedAt) || 0) - (Number(a[1].startedAt) || 0) ||
+            String(b[0]).localeCompare(String(a[0]))
+          );
+        if (entries.length <= limit) return;
+        return Object.fromEntries(entries.slice(0, limit));
+      }, { applyLocally: false })
+    );
+  }
+
   async function archiveFinishedGame(code, finalState, meta, settings, members) {
     if (!finalState?.win || !finalState.gameId) return;
     const archiveItemRef = ref(db, `${path(code)}/archive/${finalState.gameId}`);
@@ -781,6 +807,7 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
     roomExists,
     joinRoom,
     subscribe,
+    subscribeArchive,
     watchConnection,
     setPresence,
     leaveRoom,
@@ -794,6 +821,7 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
     transactState,
     diagnose,
     archiveFinishedGame,
+    pruneArchive,
     clearArchive,
     deleteRoom
   };
