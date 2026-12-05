@@ -100,6 +100,47 @@ test("neues Spiel setzt nur den aktuellen Spielstand und die Verlaufsbasis zurü
   assert.equal(result.history.length, 1);
 });
 
+test("Spielverlauf speichert Teamnamen und Farben pro Eintrag statt aktuelle Namen nachträglich zu übernehmen", () => {
+  const firstSettings = settings({
+    na: "Moarschaft Nord",
+    nb: "Moarschaft Süd",
+    ca: "#123456",
+    cb: "#654321"
+  });
+  let result = applyStock(createInitialState("match-1"), "A", 1, firstSettings, actor, id(), 1000);
+
+  assert.equal(result.events[0].gameId, "match-1");
+  assert.equal(result.events[0].teamName, "Moarschaft Nord");
+  assert.equal(result.events[0].teamNameA, "Moarschaft Nord");
+  assert.equal(result.events[0].teamNameB, "Moarschaft Süd");
+  assert.equal(result.events[0].teamColor, "#123456");
+
+  result = applyStock(result, "B", 1, settings({
+    na: "Neue Gruppe",
+    nb: "Andere Gruppe",
+    ca: "#abcdef",
+    cb: "#fedcba"
+  }), actor, id(), 2000);
+
+  assert.equal(result.events[0].teamName, "Moarschaft Nord");
+  assert.equal(result.events[1].teamName, "Andere Gruppe");
+  assert.equal(result.events[1].teamColor, "#fedcba");
+  assert.equal(result.events[1].gameId, "match-1");
+});
+
+test("Korrektur- und Neustart-Ereignisse behalten Spiel-ID und Teamnamen", () => {
+  let result = applyStock(createInitialState("old-match"), "A", 1, settings(), actor, id(), 1000);
+  result = moveHistory(result, -1, actor, id(), 2000, settings({ na: "Alte Nord", nb: "Alte Süd" }));
+  assert.equal(result.events.at(-1).gameId, "old-match");
+  assert.equal(result.events.at(-1).teamNameA, "Alte Nord");
+
+  result = resetState(result, actor, id(), "new-match", 3000, settings({ na: "Neue Nord", nb: "Neue Süd" }));
+  assert.equal(result.events.at(-1).gameId, "new-match");
+  assert.equal(result.events.at(-1).previousGameId, "old-match");
+  assert.equal(result.events.at(-1).teamNameA, "Neue Nord");
+  assert.equal(result.events.at(-1).teamNameB, "Neue Süd");
+});
+
 test("ungültige Mannschaft und Stockzahl werden zurückgewiesen", () => {
   assert.throws(() => applyStock(createInitialState(), "C", 1, settings(), actor, id()), /Mannschaft/);
   assert.throws(() => applyStock(createInitialState(), "A", 5, settings(), actor, id()), /1 bis 4/);
