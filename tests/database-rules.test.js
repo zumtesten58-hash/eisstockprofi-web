@@ -74,8 +74,13 @@ function validStockState() {
     hIdx: 1,
     events: [{
       id: "event-2",
+      gameId: "game-1",
       type: "stock",
       team: "A",
+      teamName: "Team A",
+      teamNameA: "Team A",
+      teamNameB: "Team B",
+      teamColor: "#00BFFF",
       count: 1,
       pointsAdded: 6,
       player: "Player",
