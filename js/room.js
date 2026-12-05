@@ -193,11 +193,19 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
       }, { applyLocally: false })
     );
 
-    if (!memberTransaction.committed) throw new Error("Der Beitritt konnte nicht gespeichert werden.");
+    if (!memberTransaction.committed) {
+      throw annotateFirebaseOperation(
+        new Error("Firebase hat die Mitgliedschafts-Transaktion nicht übernommen."),
+        "Raum-Mitgliedschaft anlegen",
+        `${path(code)}/members/{eigene UID}`
+      );
+    }
     // Falls ein zweiter Tab denselben Benutzer exakt gleichzeitig hinzugefügt
     // hat, wird danach ausschließlich der Name aktualisiert.
     if (memberTransaction.snapshot.child("name").val() !== cleanName) {
-      await set(ref(db, `${path(code)}/members/${uid}/name`), cleanName);
+      await runOperation("Eigenen Anzeigenamen nach gleichzeitigem Beitritt aktualisieren", `${path(code)}/members/${uid}/name`, () =>
+        set(ref(db, `${path(code)}/members/${uid}/name`), cleanName)
+      );
     }
     return roomData;
   }
@@ -392,7 +400,10 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
       }, { applyLocally: false })
     );
     if (!transaction.committed) {
-      throw updateError || annotateFirebaseOperation(
+      if (updateError) {
+        throw annotateFirebaseOperation(updateError, "Spielstand berechnen", `${path(code)}/state`);
+      }
+      throw annotateFirebaseOperation(
         new Error("Firebase hat die Spielstand-Transaktion nicht übernommen."),
         "Spielstand speichern",
         `${path(code)}/state`
