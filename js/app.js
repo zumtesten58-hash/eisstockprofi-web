@@ -287,7 +287,7 @@ function roleLabel(role) {
     deputy: "Stellvertreter",
     referee: "Schiedsrichter",
     scorer: "Punktezähler",
-    player: "Spieler / Schreiber",
+    player: "Spieler",
     member: "Teilnehmer",
     viewer: "Zuschauer"
   })[role] || "Teilnehmer";
@@ -977,14 +977,14 @@ function handleRoomDeleted() {
   render();
 }
 
-function reportOnlineError(error, { operation = "" } = {}) {
+function reportOnlineError(error, { operation = "", requestedRole = "" } = {}) {
   console.error(error);
   const text = error?.message || "Unbekannter Fehler";
   const code = error?.code || "";
 
   if (/PERMISSION_DENIED|permission_denied/i.test(text) || /permission-denied/i.test(code)) {
-    if (operation === "score" && meta.extendedMode && currentRole() === "player") {
-      showToast("Firebase lehnt die Punkteingabe für die Rolle „Spieler“ ab. Der GitHub-Regelstand erlaubt sie bereits; wahrscheinlich müssen die aktualisierten Datenbankregeln noch auf Firebase veröffentlicht werden.");
+    if (requestedRole === "player" || (operation === "score" && meta.extendedMode && currentRole() === "player")) {
+      showToast("Firebase verweigert die Rolle „Spieler“ oder deren Punkteingabe. Der GitHub-Regelstand erlaubt diese Rolle bereits; wahrscheinlich müssen die aktualisierten Realtime-Database-Regeln noch auf Firebase veröffentlicht werden.");
     } else {
       showToast("Firebase hat den Zugriff verweigert. Prüfe, ob die aktuellen Realtime-Database-Regeln veröffentlicht sind.");
     }
@@ -1306,7 +1306,7 @@ async function changeMemberField(memberUid, field, value) {
     await service.updateMember(roomCode, memberUid, { role: value });
     showToast("Teilnehmerrolle aktualisiert.");
   } catch (error) {
-    reportOnlineError(error);
+    reportOnlineError(error, { operation: "role", requestedRole: value });
     renderRoleList();
   }
 }
