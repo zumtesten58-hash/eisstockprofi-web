@@ -2,7 +2,7 @@ import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
-import { get, ref, remove, runTransaction, serverTimestamp, set, update } from "firebase/database";
+import { get, onValue, ref, remove, runTransaction, serverTimestamp, set, update } from "firebase/database";
 import { applyStock, createInitialState, DEFAULT_SETTINGS, normalizeState } from "../js/scoring.js";
 
 const PROJECT_ID = "demo-eisstock-live";
@@ -96,6 +96,19 @@ function validStockState() {
 async function seedRoom(options) {
   await testEnvironment.withSecurityRulesDisabled(async context => {
     await set(ref(context.database(), ROOM_PATH), roomFixture(options));
+  });
+}
+
+function waitForInitialValue(reference) {
+  return new Promise((resolve, reject) => {
+    let stop = () => {};
+    stop = onValue(reference, snapshot => {
+      stop();
+      resolve(snapshot);
+    }, error => {
+      stop();
+      reject(error);
+    });
   });
 }
 
@@ -196,37 +209,39 @@ test("the complete room-creation transaction used by the app is accepted", async
   await assertSucceeds(remove(ref(db, `rooms/${code}`)));
 });
 
-test("an authenticated owner can update the updatedAt child through a transaction", async () => {
+test("an authenticated owner can update the updatedAt child through a transaction after the state listener loads", async () => {
   const db = testEnvironment.authenticatedContext("owner").database();
+  const stateRef = ref(db, STATE_PATH);
+  const initial = await waitForInitialValue(stateRef);
+  assert.equal(initial.child("updatedAt").val(), 100);
   const updatedAtRef = ref(db, `${STATE_PATH}/updatedAt`);
-  const snapshotBefore = await get(updatedAtRef);
   const seen = [];
   const result = await runTransaction(updatedAtRef, current => {
     seen.push(current);
     return Number(current || 0) + 1;
   }, { applyLocally: false });
-  const readback = await get(updatedAtRef);
   assert.equal(result.committed, true, JSON.stringify({
     seen,
     snapshot: result.snapshot.val(),
-    before: snapshotBefore.val(),
-    readback: readback.val()
+    before: initial.child("updatedAt").val()
   }));
 });
 
-test("an authenticated owner can update a harmless state timestamp through a transaction", async () => {
+test("an authenticated owner can update a harmless state timestamp through a transaction after the state listener loads", async () => {
   const db = testEnvironment.authenticatedContext("owner").database();
   const stateRef = ref(db, STATE_PATH);
+  const initial = await waitForInitialValue(stateRef);
+  assert.equal(initial.child("updatedAt").val(), 100);
   const seen = [];
   const result = await runTransaction(stateRef, current => {
-    seen.push(current);
+    seen.push(current ? current.updatedAt : null);
     if (!current) return;
     return { ...current, updatedAt: Number(current.updatedAt || 0) + 1 };
   }, { applyLocally: false });
   assert.equal(result.committed, true, JSON.stringify({
-    seen: seen.map(value => value === null ? null : Object.keys(value || {})),
-    snapshot: result.snapshot.val(),
-    readback: (await get(stateRef)).child("updatedAt").val()
+    seen,
+    snapshotUpdatedAt: result.snapshot.child("updatedAt").val(),
+    previous: initial.child("updatedAt").val()
   }));
 });
 
@@ -234,7 +249,7 @@ test("the exact scoring transaction used by the app works for an owner", async (
   const db = testEnvironment.authenticatedContext("owner").database();
   const stateRef = ref(db, STATE_PATH);
   const eventId = "emulator-score-transaction";
-  const initialSnapshot = await get(stateRef);
+  const initialSnapshot = await waitForInitialValue(stateRef);
   assert.equal(initialSnapshot.exists(), true);
   let updaterCalls = 0;
   let updaterSawCurrent = false;
