@@ -94,7 +94,7 @@
         <div class="panel-heading">
           <div>
             <h2>Spielverlauf</h2>
-            <p>Die letzten Eintragungen und Korrekturen</p>
+            <p>Neueste Eintragungen und Korrekturen zuerst</p>
           </div>
           <button type="button" class="text-button" id="toggle-events-button" aria-expanded="false">Anzeigen</button>
         </div>
@@ -227,10 +227,10 @@
             <li><b>Stellvertreter:</b> verwaltet Teilnehmer und Rollen, darf zählen, korrigieren, neue Spiele starten und pausieren. Gemeinsame Spieleinstellungen bleiben der Spielleitung vorbehalten.</li>
             <li><b>Schiedsrichter:</b> darf zählen, Einträge korrigieren, neue Spiele starten und pausieren.</li>
             <li><b>Punktezähler:</b> trägt Punkte für beide Teams ein und darf abgeschlossene Spiele ins Archiv übernehmen.</li>
-            <li><b>Spieler:</b> trägt Punkte für beide Teams ein.</li>
+            <li><b>Spieler:</b> trägt Punkte für beide Teams ein, kann aber keine Korrekturen oder Spielstarts durchführen.</li>
             <li><b>Zuschauer:</b> sieht den Spielstand, kann aber nichts verändern.</li>
           </ul>
-          <span>Die Teamzuordnung wurde entfernt: Sie hatte keinen Einfluss auf die Punkteingabe. Spieler und Punktezähler können beide Teams beschreiben; der Punktezähler hat zusätzlich Archivberechtigung.</span>
+          <span>Spieler und Punktezähler können beide Teams beschreiben. Nur der Punktezähler darf zusätzlich abgeschlossene Spiele ins Archiv übernehmen. Teamnamen werden pro Spiel gespeichert; eine Mannschaft gilt nicht automatisch über mehrere Spiele hinweg als dieselbe.</span>
         </div>
         <ul class="member-list role-list" id="role-list"></ul>
       </div>
@@ -240,8 +240,8 @@
       </div>
       <div class="stats-row" id="stats-row">
         <div><strong id="stat-games">0</strong><span>Spiele</span></div>
-        <div><strong id="stat-a-wins">0</strong><span>Siege A</span></div>
-        <div><strong id="stat-b-wins">0</strong><span>Siege B</span></div>
+        <div><strong id="stat-average-duration">–</strong><span>Ø Spieldauer</span></div>
+        <div><strong id="stat-average-score">–</strong><span>Ø Spielpunkte gesamt</span></div>
       </div>
     </section>
   </dialog>
