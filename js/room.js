@@ -124,6 +124,7 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
           schemaVersion: 2,
           extendedMode: false,
           paused: false,
+          tvCodeVisible: false,
           seriesId: crypto.randomUUID(),
           seriesName: "",
           createdAt: roomData.createdAt || Date.now()
