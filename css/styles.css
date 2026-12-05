@@ -321,6 +321,49 @@ html, body { scrollbar-width: none; }
 .tv-live-dot { display: inline-block; margin-right: 5px; background: var(--success); vertical-align: middle; }
 .tv-mode .top-actions { display: none; }
 
+.tv-code-visibility-setting {
+  padding: 11px 12px;
+  border: 1px solid #354b5e;
+  border-radius: 11px;
+  background: rgba(31, 49, 65, .55);
+}
+.tv-code-visibility-setting .check-field { margin: 0; }
+.tv-code-visibility-setting .form-hint { margin: 6px 0 0 27px; }
+
+.tv-invite-panel {
+  position: fixed;
+  z-index: 40;
+  right: clamp(14px, 2vw, 30px);
+  bottom: clamp(14px, 2vw, 30px);
+  display: grid;
+  width: min(205px, 29vw);
+  gap: 7px;
+  padding: 13px;
+  border: 1px solid #d4dce4;
+  border-radius: 14px;
+  color: #14202a;
+  background: #ffffff;
+  box-shadow: 0 8px 36px rgba(0, 0, 0, .35);
+  text-align: center;
+}
+.tv-invite-panel[hidden] { display: none !important; }
+.tv-invite-panel > strong { font-size: 15px; font-weight: 900; }
+.tv-invite-panel canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  background: #ffffff;
+}
+.tv-invite-code {
+  overflow-wrap: anywhere;
+  color: #14202a;
+  font-size: 17px;
+  font-weight: 950;
+  letter-spacing: .12em;
+}
+.tv-invite-status { color: #506171; font-size: 10px; line-height: 1.35; }
+
 @media (max-width: 650px) {
   .app-shell { padding: 0 12px 14px; }
   .topbar { min-height: 67px; gap: 8px; }
@@ -363,6 +406,10 @@ html, body { scrollbar-width: none; }
   .tv-mode .game-score { font-size: clamp(70px, 24vw, 180px); }
   .tv-mode .team-heading h2 { font-size: clamp(13px, 4vw, 25px); }
   .tv-mode .round-points { font-size: clamp(20px, 6vw, 36px); }
+  .tv-invite-panel { right: 9px; bottom: 9px; width: min(132px, 34vw); gap: 4px; padding: 7px; border-radius: 9px; }
+  .tv-invite-panel > strong { font-size: 11px; }
+  .tv-invite-code { font-size: 11px; }
+  .tv-invite-status { font-size: 8px; }
 }
 
 @media (max-width: 390px) {
