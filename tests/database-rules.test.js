@@ -132,6 +132,28 @@ test("room owner can assign the player role and that member can then score", asy
   await assertSucceeds(set(memberStateRef("member"), validStockState()));
 });
 
+test("player score accepts the current per-event team snapshot fields", async () => {
+  const state = validStockState();
+  state.events[0].gameId = "game-1";
+  state.events[0].teamName = "Moarschaft Nord";
+  state.events[0].teamNameA = "Moarschaft Nord";
+  state.events[0].teamNameB = "Moarschaft Süd";
+  state.events[0].teamColor = "#123ABC";
+  await assertSucceeds(set(memberStateRef("player"), state));
+});
+
+test("future optional event metadata remains compatible", async () => {
+  const state = validStockState();
+  state.events[0].clientBuild = "private-test-build";
+  await assertSucceeds(set(memberStateRef("player"), state));
+});
+
+test("event team color must be a six-digit hex color", async () => {
+  const state = validStockState();
+  state.events[0].teamColor = "red";
+  await assertFails(set(memberStateRef("player"), state));
+});
+
 test("extended-mode player cannot submit an undo event", async () => {
   const state = initialState();
   state.events = [{
