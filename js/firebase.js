@@ -1,6 +1,7 @@
 import { getApps, initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import {
   browserLocalPersistence,
+  indexedDBLocalPersistence,
   getAuth,
   onAuthStateChanged,
   setPersistence,
@@ -26,7 +27,15 @@ export async function connectFirebase({ viewer = false } = {}) {
     ? initializeApp(firebaseConfig, appName)
     : initializeApp(firebaseConfig));
   const auth = getAuth(app);
-  await setPersistence(auth, browserLocalPersistence);
+  // IndexedDB ist für installierte iOS-Web-Apps und normale Browser-Sitzungen
+  // die bevorzugte dauerhafte Speicherung. Falls Safari/Privatmodus IndexedDB
+  // blockiert, bleibt localStorage als kompatibler Fallback verfügbar.
+  try {
+    await setPersistence(auth, indexedDBLocalPersistence);
+  } catch (error) {
+    console.warn("IndexedDB-Login-Speicherung nicht verfügbar; verwende localStorage:", error);
+    await setPersistence(auth, browserLocalPersistence);
+  }
 
   // Erst die Wiederherstellung aus browserLocalPersistence abwarten.
   // Andernfalls kann currentUser vor dem Abschluss der Initialisierung noch
