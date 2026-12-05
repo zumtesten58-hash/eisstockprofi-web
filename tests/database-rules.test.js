@@ -196,6 +196,20 @@ test("the complete room-creation transaction used by the app is accepted", async
   await assertSucceeds(remove(ref(db, `rooms/${code}`)));
 });
 
+test("an authenticated owner can update the updatedAt child through a transaction", async () => {
+  const db = testEnvironment.authenticatedContext("owner").database();
+  const updatedAtRef = ref(db, `${STATE_PATH}/updatedAt`);
+  const result = await runTransaction(updatedAtRef, current =>
+    Number(current || 0) + 1,
+    { applyLocally: false }
+  );
+  assert.equal(result.committed, true, JSON.stringify({
+    snapshot: result.snapshot.val(),
+    previous: 100,
+    readback: (await get(updatedAtRef)).val()
+  }));
+});
+
 test("an authenticated owner can update a harmless state timestamp through a transaction", async () => {
   const db = testEnvironment.authenticatedContext("owner").database();
   const stateRef = ref(db, STATE_PATH);
