@@ -327,5 +327,25 @@
   <dialog class="dialog compact-dialog" id="winner-dialog">
     <div class="winner-content"><p class="eyebrow">Spiel beendet</p><h2 id="winner-title">Sieg!</h2><div class="winner-score" id="winner-score">0 : 0</div><p id="winner-payment"></p><button class="button button-primary full-width" id="winner-new-game-button" type="button">Neues Spiel starten</button><button class="button button-quiet full-width" type="button" data-close-dialog="winner-dialog">Schließen</button></div>
   </dialog>
+
+  <dialog class="dialog error-dialog" id="error-dialog" aria-labelledby="error-dialog-title">
+    <div class="dialog-header">
+      <div>
+        <p class="eyebrow">Online-Diagnose</p>
+        <h2 id="error-dialog-title">Online-Vorgang fehlgeschlagen</h2>
+      </div>
+      <button class="icon-button" id="close-error-dialog" type="button" aria-label="Fehlermeldung schließen">×</button>
+    </div>
+    <div class="error-dialog-body">
+      <p class="error-dialog-message" id="error-dialog-message"></p>
+      <strong class="error-dialog-subtitle">Vollständige technische Details</strong>
+      <pre class="error-dialog-details" id="error-dialog-details"></pre>
+      <div class="dialog-actions">
+        <button class="button button-secondary" id="copy-error-details" type="button">Details kopieren</button>
+        <button class="button button-primary" type="button" id="close-error-dialog-footer">Schließen</button>
+      </div>
+    </div>
+  </dialog>
+
 </body>
 </html>
