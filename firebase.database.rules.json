@@ -294,7 +294,7 @@
               ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
             },
             "$other": {
-              ".validate": true
+              ".validate": false
             }
           }
         }
