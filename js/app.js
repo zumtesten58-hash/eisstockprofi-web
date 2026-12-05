@@ -1161,7 +1161,7 @@ function reportOnlineError(error, options = {}) {
     } else if (isStateWrite && !memberLoaded) {
       explanation = "Für die aktuell angemeldete Firebase-UID wurde auf diesem Gerät keine Mitgliedschaft geladen. Der Beitritt oder die Anmeldung ist möglicherweise nicht mehr mit dem gespeicherten Raum verknüpft.";
     } else if (isStateWrite && locallyAllowedToScore) {
-      explanation = `Dieses Gerät ist lokal als „${roleLabel(role)}“ zum Punkten berechtigt. Die App würde die Aktion erlauben, Firebase weist denselben Zugriff aber zurück. Damit stimmen die veröffentlichen Datenbankregeln oder die serverseitig gespeicherte Mitgliedschaft/Rolle nicht mit dem lokalen Stand überein. Es wurde keine Punkteberechnung geändert.`;
+      explanation = `Dieses Gerät ist lokal als „${roleLabel(role)}“ zum Punkten berechtigt. Die App würde die Aktion erlauben, Firebase weist denselben Zugriff aber zurück. Damit stimmen die veröffentlichten Datenbankregeln oder die serverseitig gespeicherte Mitgliedschaft/Rolle nicht mit dem lokalen Stand überein. Es wurde keine Punkteberechnung geändert.`;
     } else if (operation.includes("einstellungen")) {
       explanation = "Gemeinsame Spieleinstellungen darf nur die aktuelle Spielleitung ändern. Persönliche Darstellung und Anzeigename werden lokal gespeichert.";
     } else {
