@@ -1,6 +1,7 @@
 import { connectFirebase } from "./firebase.js";
 import { createRoomService, normalizeRoomCode, cleanPlayerName } from "./room.js";
 import { getFirebaseErrorDetails } from "./errors.js";
+import { applyPendingAction, classifyPendingAction, createPendingAction } from "./recovery.js";
 import {
   DEFAULT_SETTINGS,
   applyStock,
@@ -15,6 +16,7 @@ import {
   addLocalArchive,
   clearSession,
   loadLocalArchive,
+  loadPendingAction,
   loadAppearance,
   loadLocalState,
   loadProfile,
@@ -22,6 +24,8 @@ import {
   loadSession,
   loadSettings,
   saveLocalState,
+  savePendingAction,
+  clearPendingAction,
   saveAppearance,
   saveProfile,
   saveRoomCache,
@@ -50,6 +54,11 @@ const restoreSavedInviteRoom = Boolean(
 );
 let roomCode = "";
 let state = loadLocalState();
+let stateLoaded = false;
+let pendingAction = loadPendingAction();
+let pendingRecoveryStatus = pendingAction ? (pendingAction.recoveryStatus || "unknown") : "";
+let diagnosticsRunning = false;
+let onlineDiagnostics = null;
 let localArchive = loadLocalArchive();
 let remoteArchive = {};
 let meta = {};
@@ -325,7 +334,7 @@ function canManageRoom() {
 function canScore() {
   if ((tvMode && !roomCode) || (state.win && !settings.endless)) return false;
   if (!roomCode) return true;
-  if (!connected || meta.paused) return false;
+  if (!connected || !stateLoaded || meta.paused) return false;
   if (!meta.extendedMode) return currentRole() !== "viewer";
   return ["owner", "deputy", "referee", "scorer", "player", "member"].includes(currentRole());
 }
@@ -339,7 +348,7 @@ function canScoreTeam(_team) {
 function canCorrect() {
   if (meta.paused || (tvMode && !roomCode)) return false;
   if (!roomCode) return true;
-  if (!connected) return false;
+  if (!connected || !stateLoaded) return false;
   if (!meta.extendedMode) return currentRole() !== "viewer";
   return ["owner", "deputy", "referee"].includes(currentRole());
 }
@@ -347,7 +356,7 @@ function canCorrect() {
 function canReset() {
   if (meta.paused || (tvMode && !roomCode)) return false;
   if (!roomCode) return true;
-  if (!connected) return false;
+  if (!connected || !stateLoaded) return false;
   if (!meta.extendedMode) return currentRole() !== "viewer";
   return ["owner", "deputy", "referee"].includes(currentRole());
 }
@@ -409,11 +418,11 @@ function render() {
 
   const scoreAllowed = canScore();
   document.querySelectorAll(".stock-button").forEach(button => {
-    button.disabled = sharedWriteInProgress || !canScoreTeam(button.dataset.team);
+    button.disabled = !canScoreTeam(button.dataset.team);
   });
-  $("undo-button").disabled = sharedWriteInProgress || !canCorrect() || state.hIdx <= 0;
-  $("redo-button").disabled = sharedWriteInProgress || !canCorrect() || state.hIdx >= state.history.length - 1;
-  $("new-game-button").disabled = sharedWriteInProgress || !canReset();
+  $("undo-button").disabled = !canCorrect() || state.hIdx <= 0;
+  $("redo-button").disabled = !canCorrect() || state.hIdx >= state.history.length - 1;
+  $("new-game-button").disabled = !canReset();
   $("score-controls").hidden = tvMode && !(scoreAllowed || currentRole() === "player");
   $("history-controls").hidden = tvMode && !canCorrect();
   $("event-panel").hidden = tvMode;
@@ -443,6 +452,8 @@ function render() {
 
   renderEventHistory();
   renderOnlinePanel();
+  renderPendingAction();
+  renderOnlineDiagnostics();
   renderAdvancedPanel();
   renderArchive();
 
@@ -540,6 +551,7 @@ function renderOnlinePanel() {
   }
 
   $("online-retry-button").hidden = onlineStatus !== "error";
+  $("online-diagnostics-button").disabled = !service || diagnosticsRunning;
   $("create-room-button").disabled = !(service && connected);
   $("advanced-entry").hidden = !active || meta.extendedMode || !isRoomOwner();
   $("advanced-mode-state").textContent = meta.extendedMode ? "Erweiterter Modus ist aktiv" : "Erweiterter Modus ist ausgeschaltet";
@@ -953,7 +965,7 @@ async function initializeOnline() {
     try {
       const connection = await connectFirebase({ viewer: tvMode });
       onlineError = "";
-      service = createRoomService(connection.db, connection.uid, connection.app);
+      service = createRoomService(connection.db, connection.uid, connection.app, connection.auth);
       uid = connection.uid;
       onlineStatus = "offline";
 
@@ -1013,6 +1025,7 @@ async function initializeOnline() {
   }
 }
 function activateRoom(code, { alreadyJoined = false } = {}) {
+  stateLoaded = false;
   const normalized = normalizeRoomCode(code);
   if (!/^(?:[A-Z0-9]{6,12}|[A-Za-z0-9!_-]{8})$/.test(normalized)) throw new Error("Der Raumcode ist ungültig.");
   if (roomUnsubscribe) roomUnsubscribe();
@@ -1040,9 +1053,11 @@ function activateRoom(code, { alreadyJoined = false } = {}) {
         render();
       },
       onState: value => {
-        if (!value) return;
+        if (!value) { stateLoaded = false; render(); return; }
+        stateLoaded = true;
         state = normalizeState(value);
         saveCurrentState();
+        reconcilePendingActionFromSnapshot(state);
         render();
       },
       onMembers: value => { members = value || {}; render(); },
@@ -1068,6 +1083,7 @@ function handleRoomDeleted() {
   if (!roomCode) return;
   if (roomUnsubscribe) roomUnsubscribe();
   roomUnsubscribe = null;
+  stateLoaded = false;
   roomCode = "";
   meta = {};
   members = {};
@@ -1131,11 +1147,304 @@ function reportOnlineError(error, options = {}) {
     `Server-Pause laut letzter Synchronisierung: ${meta.paused ? "ja" : "nein"}`,
     `Datenbankverbindung: ${connected ? "verbunden" : "getrennt"}`,
     `Teilnehmerliste geladen: ${Object.keys(members).length}`,
+    `Spielstand-Live-Listener geladen: ${stateLoaded ? "ja" : "nein"}`,
+    `Offene Aktion vorhanden: ${pendingAction ? "ja" : "nein"}`,
     `Technische Meldung: ${details.message || "keine zusätzliche Meldung"}`
   ].join("\n");
 
   showErrorToast("Online-Vorgang fehlgeschlagen", explanation, diagnostics);
 }
+function pendingActionDescription(action = pendingAction) {
+  if (!action) return "";
+  if (action.kind === "stock") return `${action.count} Stock/Stocks für Team ${action.team}`;
+  if (action.kind === "history") return action.direction < 0 ? "Spielstand-Korrektur" : "Korrektur zurücknehmen";
+  if (action.kind === "new-game") return "Neues Spiel starten";
+  return "Spielaktion";
+}
+
+function renderPendingAction() {
+  const banner = $("pending-action-banner");
+  if (!banner) return;
+  if (!pendingAction) {
+    banner.hidden = true;
+    return;
+  }
+  banner.hidden = false;
+  const sameScope = pendingAction.uid === uid && pendingAction.roomCode === roomCode;
+  $("pending-action-title").textContent = `Nicht bestätigte Aktion: ${pendingActionDescription()}`;
+  let message = "Der zuletzt bestätigte Spielstand bleibt angezeigt. Die App sendet diese Aktion nicht automatisch erneut.";
+  if (!sameScope) {
+    message = "Diese Aktion gehört zu einem anderen Raum oder einer anderen Geräte-Anmeldung. Sie wird hier nicht erneut gesendet.";
+  } else if (pendingRecoveryStatus === "retryable") {
+    message = "Der Server-Spielstand ist noch exakt unverändert. Die Aktion kann mit derselben Aktions-ID sicher erneut gesendet werden.";
+  } else if (pendingRecoveryStatus === "uncertain") {
+    message = "Der Server-Spielstand hat sich verändert. Eine Wiederholung ist gesperrt, damit keine doppelten Punkte oder falschen Korrekturen entstehen.";
+  } else if (pendingRecoveryStatus === "checking") {
+    message = "Der Serverstand wird geprüft. Bis zur Klärung wird keine weitere Spielaktion gesendet.";
+  }
+  $("pending-action-message").textContent = message;
+  $("pending-action-check-button").disabled = !(service && connected) || sharedWriteInProgress;
+  $("pending-action-retry-button").hidden = !(sameScope && pendingRecoveryStatus === "retryable");
+  $("pending-action-retry-button").disabled = !(service && connected && stateLoaded) || sharedWriteInProgress;
+  $("pending-action-dismiss-button").disabled = sharedWriteInProgress;
+}
+
+function clearPendingActionState() {
+  pendingAction = null;
+  pendingRecoveryStatus = "";
+  clearPendingAction();
+  renderPendingAction();
+}
+
+function reconcilePendingActionFromSnapshot(remoteState) {
+  if (!pendingAction || !remoteState) return;
+  if (pendingAction.uid !== uid || pendingAction.roomCode !== roomCode) {
+    pendingRecoveryStatus = "scope-mismatch";
+    renderPendingAction();
+    return;
+  }
+  const result = classifyPendingAction(pendingAction, remoteState);
+  if (result.status === "applied") {
+    clearPendingActionState();
+    showToast("Die zuvor offene Spielaktion wurde am Server bestätigt. Es wurde nichts doppelt gebucht.");
+    return;
+  }
+  pendingRecoveryStatus = result.status;
+  pendingAction = { ...pendingAction, recoveryStatus: result.status };
+  savePendingAction(pendingAction);
+  renderPendingAction();
+}
+
+async function inspectPendingAction() {
+  if (!pendingAction) return null;
+  if (!service || !connected) {
+    pendingRecoveryStatus = "unknown";
+    renderPendingAction();
+    showToast("Für die Prüfung muss die Datenbank verbunden sein.");
+    return null;
+  }
+  if (pendingAction.uid !== uid || pendingAction.roomCode !== roomCode) {
+    pendingRecoveryStatus = "scope-mismatch";
+    renderPendingAction();
+    showToast("Diese offene Aktion gehört zu einem anderen Raum oder einer anderen Geräte-Anmeldung.");
+    return null;
+  }
+  try {
+    const remoteState = await service.readState(roomCode);
+    if (!remoteState) throw new Error("Der Server-Spielstand ist nicht vorhanden.");
+    state = normalizeState(remoteState);
+    stateLoaded = true;
+    saveCurrentState();
+    const result = classifyPendingAction(pendingAction, remoteState);
+    if (result.status === "applied") {
+      clearPendingActionState();
+      showToast("Der Server bestätigt: Die Aktion wurde bereits gespeichert. Es wird nichts erneut gesendet.");
+    } else {
+      pendingRecoveryStatus = result.status;
+      pendingAction = { ...pendingAction, recoveryStatus: result.status };
+      savePendingAction(pendingAction);
+      renderPendingAction();
+      showToast(result.canRetry
+        ? "Der Serverstand ist unverändert. Eine sichere Wiederholung ist jetzt freigegeben."
+        : "Der Serverstand hat sich verändert. Die Aktion bleibt gesperrt und wird nicht wiederholt.");
+    }
+    render();
+    return result;
+  } catch (error) {
+    pendingRecoveryStatus = "unknown";
+    pendingAction = { ...pendingAction, recoveryStatus: "unknown" };
+    savePendingAction(pendingAction);
+    renderPendingAction();
+    reportOnlineError(error, { operation: "Offene Spielaktion prüfen" });
+    return null;
+  }
+}
+
+async function commitOnlineAction(kind, details, operation) {
+  const baseState = await service.readState(roomCode);
+  if (!baseState) throw new Error("Der Server-Spielstand ist noch nicht verfügbar. Es wurde nichts gespeichert.");
+  state = normalizeState(baseState);
+  stateLoaded = true;
+  saveCurrentState();
+
+  const eventId = crypto.randomUUID();
+  const action = createPendingAction({
+    roomCode,
+    uid,
+    eventId,
+    kind,
+    baseState,
+    actor: { uid, name: profile.name || currentMember()?.name || "Teilnehmer" },
+    settings: { ...settings },
+    timestamp: Date.now(),
+    ...details
+  });
+
+  if (!savePendingAction(action)) {
+    throw new Error("Die Wiederherstellungsinformation konnte nicht lokal gespeichert werden. Aus Sicherheitsgründen wurde keine Spielaktion gesendet.");
+  }
+  pendingAction = action;
+  pendingRecoveryStatus = "checking";
+  renderPendingAction();
+
+  try {
+    const nextState = await service.transactState(
+      roomCode,
+      current => applyPendingAction(action, current),
+      { eventId }
+    );
+    if (nextState) {
+      state = normalizeState(nextState);
+      saveCurrentState();
+    }
+    clearPendingActionState();
+    return state;
+  } catch (error) {
+    // Eine fehlende Erfolgsantwort bedeutet nicht zwingend, dass der Server
+    // nichts gespeichert hat. Vor jeder möglichen Wiederholung wird daher
+    // zuerst der echte Serverstand anhand der Aktions-ID und Basisversion geprüft.
+    try {
+      const remoteState = await service.readState(roomCode);
+      if (remoteState) {
+        state = normalizeState(remoteState);
+        saveCurrentState();
+        const result = classifyPendingAction(action, remoteState);
+        if (result.status === "applied") {
+          clearPendingActionState();
+          showToast("Die Aktion wurde am Server gespeichert; nur die Bestätigung ging verloren. Kein Doppelpunkt wurde gebucht.");
+          render();
+          return state;
+        }
+        pendingRecoveryStatus = result.status;
+        pendingAction = { ...action, recoveryStatus: result.status };
+        savePendingAction(pendingAction);
+      } else {
+        pendingRecoveryStatus = "unknown";
+      }
+    } catch (verificationError) {
+      pendingRecoveryStatus = "unknown";
+      pendingAction = { ...action, recoveryStatus: "unknown" };
+      savePendingAction(pendingAction);
+      error.verificationError = verificationError;
+    }
+    render();
+    reportOnlineError(error, { operation });
+    return null;
+  }
+}
+
+async function retryPendingAction() {
+  if (!pendingAction || sharedWriteInProgress) return;
+  const classification = await inspectPendingAction();
+  if (classification?.status === "applied") return;
+  if (!classification?.canRetry) return;
+  const action = pendingAction;
+  if (action.uid !== uid || action.roomCode !== roomCode) return;
+
+  sharedWriteInProgress = true;
+  render();
+  try {
+    const nextState = await service.transactState(
+      roomCode,
+      current => applyPendingAction(action, current),
+      { eventId: action.eventId }
+    );
+    if (nextState) {
+      state = normalizeState(nextState);
+      saveCurrentState();
+    }
+    clearPendingActionState();
+    showToast("Die offene Spielaktion wurde jetzt bestätigt.");
+  } catch (error) {
+    try {
+      const remoteState = await service.readState(roomCode);
+      if (remoteState) {
+        state = normalizeState(remoteState);
+        const result = classifyPendingAction(action, remoteState);
+        if (result.status === "applied") {
+          clearPendingActionState();
+          showToast("Die Aktion war bereits gespeichert. Es wurde nichts doppelt gebucht.");
+        } else {
+          pendingRecoveryStatus = result.status;
+          pendingAction = { ...action, recoveryStatus: result.status };
+          savePendingAction(pendingAction);
+        }
+      } else {
+        pendingRecoveryStatus = "unknown";
+      }
+    } catch {
+      pendingRecoveryStatus = "unknown";
+    }
+    reportOnlineError(error, { operation: "Offene Spielaktion erneut senden" });
+  } finally {
+    sharedWriteInProgress = false;
+    render();
+  }
+}
+
+async function discardPendingAction() {
+  if (!pendingAction) return;
+  const confirmed = await askActionDialog({
+    title: "Offene Spielaktion verwerfen?",
+    message: "Die Aktion wird auf diesem Gerät nicht mehr erneut gesendet. Falls sie bereits am Server gespeichert wurde, bleibt sie dort bestehen. Verwerfen bedeutet nicht, dass eine möglicherweise gespeicherte Aktion rückgängig gemacht wird.",
+    confirmLabel: "Aktion verwerfen"
+  });
+  if (!confirmed) return;
+  clearPendingActionState();
+  showToast("Die offene Wiederherstellungsaktion wurde verworfen.");
+}
+
+function renderOnlineDiagnostics() {
+  const container = $("online-diagnostics-results");
+  if (!container) return;
+  container.replaceChildren();
+  if (!onlineDiagnostics?.length) {
+    container.hidden = true;
+    return;
+  }
+  container.hidden = false;
+  const list = document.createElement("ul");
+  list.className = "online-diagnostics-list";
+  for (const check of onlineDiagnostics) {
+    const item = document.createElement("li");
+    item.className = `online-diagnostic-item status-${check.status}`;
+    const heading = document.createElement("strong");
+    heading.textContent = check.name;
+    const detail = document.createElement("span");
+    detail.textContent = check.detail;
+    item.append(heading, detail);
+    if (check.path) {
+      const path = document.createElement("small");
+      path.textContent = check.path;
+      item.append(path);
+    }
+    list.append(item);
+  }
+  container.append(list);
+}
+
+async function runOnlineDiagnostics() {
+  if (!service || diagnosticsRunning) return;
+  diagnosticsRunning = true;
+  onlineDiagnostics = null;
+  $("online-diagnostics-button").textContent = "Prüfung läuft …";
+  render();
+  try {
+    onlineDiagnostics = await service.diagnose(roomCode);
+  } catch (error) {
+    onlineDiagnostics = [{
+      name: "Diagnose konnte nicht gestartet werden",
+      status: "fail",
+      detail: error.message || "Unbekannter Fehler",
+      path: "Firebase Realtime Database"
+    }];
+  } finally {
+    diagnosticsRunning = false;
+    $("online-diagnostics-button").textContent = "Verbindung & Rechte prüfen";
+    render();
+  }
+}
+
 async function createOnlineRoom() {
   const button = $("create-room-button");
   if (!service) {
