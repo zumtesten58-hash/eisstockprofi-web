@@ -99,17 +99,17 @@ async function seedRoom(options) {
   });
 }
 
-function waitForInitialValue(reference) {
-  return new Promise((resolve, reject) => {
-    let stop = () => {};
+function subscribeWithInitialValue(reference) {
+  let stop = () => {};
+  const initial = new Promise((resolve, reject) => {
+    let received = false;
     stop = onValue(reference, snapshot => {
-      stop();
+      if (received) return;
+      received = true;
       resolve(snapshot);
-    }, error => {
-      stop();
-      reject(error);
-    });
+    }, reject);
   });
+  return { initial, stop: () => stop() };
 }
 
 function memberStateRef(uid) {
@@ -212,75 +212,90 @@ test("the complete room-creation transaction used by the app is accepted", async
 test("an authenticated owner can update the updatedAt child through a transaction after the state listener loads", async () => {
   const db = testEnvironment.authenticatedContext("owner").database();
   const stateRef = ref(db, STATE_PATH);
-  const initial = await waitForInitialValue(stateRef);
+  const watcher = subscribeWithInitialValue(stateRef);
+  const initial = await watcher.initial;
   assert.equal(initial.child("updatedAt").val(), 100);
   const updatedAtRef = ref(db, `${STATE_PATH}/updatedAt`);
   const seen = [];
-  const result = await runTransaction(updatedAtRef, current => {
-    seen.push(current);
-    return Number(current || 0) + 1;
-  }, { applyLocally: false });
-  assert.equal(result.committed, true, JSON.stringify({
-    seen,
-    snapshot: result.snapshot.val(),
-    before: initial.child("updatedAt").val()
-  }));
+  try {
+    const result = await runTransaction(updatedAtRef, current => {
+      seen.push(current);
+      return Number(current || 0) + 1;
+    }, { applyLocally: false });
+    assert.equal(result.committed, true, JSON.stringify({
+      seen,
+      snapshot: result.snapshot.val(),
+      before: initial.child("updatedAt").val()
+    }));
+  } finally {
+    watcher.stop();
+  }
 });
 
 test("an authenticated owner can update a harmless state timestamp through a transaction after the state listener loads", async () => {
   const db = testEnvironment.authenticatedContext("owner").database();
   const stateRef = ref(db, STATE_PATH);
-  const initial = await waitForInitialValue(stateRef);
+  const watcher = subscribeWithInitialValue(stateRef);
+  const initial = await watcher.initial;
   assert.equal(initial.child("updatedAt").val(), 100);
   const seen = [];
-  const result = await runTransaction(stateRef, current => {
-    seen.push(current ? current.updatedAt : null);
-    if (!current) return;
-    return { ...current, updatedAt: Number(current.updatedAt || 0) + 1 };
-  }, { applyLocally: false });
-  assert.equal(result.committed, true, JSON.stringify({
-    seen,
-    snapshotUpdatedAt: result.snapshot.child("updatedAt").val(),
-    previous: initial.child("updatedAt").val()
-  }));
+  try {
+    const result = await runTransaction(stateRef, current => {
+      seen.push(current ? current.updatedAt : null);
+      if (!current) return;
+      return { ...current, updatedAt: Number(current.updatedAt || 0) + 1 };
+    }, { applyLocally: false });
+    assert.equal(result.committed, true, JSON.stringify({
+      seen,
+      snapshotUpdatedAt: result.snapshot.child("updatedAt").val(),
+      previous: initial.child("updatedAt").val()
+    }));
+  } finally {
+    watcher.stop();
+  }
 });
 
 test("the exact scoring transaction used by the app works for an owner", async () => {
   const db = testEnvironment.authenticatedContext("owner").database();
   const stateRef = ref(db, STATE_PATH);
   const eventId = "emulator-score-transaction";
-  const initialSnapshot = await waitForInitialValue(stateRef);
+  const watcher = subscribeWithInitialValue(stateRef);
+  const initialSnapshot = await watcher.initial;
   assert.equal(initialSnapshot.exists(), true);
   let updaterCalls = 0;
   let updaterSawCurrent = false;
   let computedState = null;
-  const result = await runTransaction(stateRef, current => {
-    updaterCalls++;
-    updaterSawCurrent = Boolean(current);
-    if (!current) return;
-    computedState = applyStock(
-      normalizeState(current),
-      "A",
-      1,
-      { ...DEFAULT_SETTINGS },
-      { uid: "owner", name: "Owner" },
-      eventId,
-      200
-    );
-    return computedState;
-  }, { applyLocally: false });
+  try {
+    const result = await runTransaction(stateRef, current => {
+      updaterCalls++;
+      updaterSawCurrent = Boolean(current);
+      if (!current) return;
+      computedState = applyStock(
+        normalizeState(current),
+        "A",
+        1,
+        { ...DEFAULT_SETTINGS },
+        { uid: "owner", name: "Owner" },
+        eventId,
+        200
+      );
+      return computedState;
+    }, { applyLocally: false });
 
-  assert.ok(updaterCalls >= 1);
-  assert.equal(updaterSawCurrent, true);
-  assert.ok(computedState);
-  assert.equal(result.committed, true, JSON.stringify({
-    updaterCalls,
-    updaterSawCurrent,
-    hasHistory: Array.isArray(computedState.history),
-    historyLength: computedState.history?.length,
-    eventLength: computedState.events?.length,
-    snapshot: result.snapshot.val()
-  }));
+    assert.ok(updaterCalls >= 1);
+    assert.equal(updaterSawCurrent, true);
+    assert.ok(computedState);
+    assert.equal(result.committed, true, JSON.stringify({
+      updaterCalls,
+      updaterSawCurrent,
+      hasHistory: Array.isArray(computedState.history),
+      historyLength: computedState.history?.length,
+      eventLength: computedState.events?.length,
+      snapshot: result.snapshot.val()
+    }));
+  } finally {
+    watcher.stop();
+  }
   assert.equal(result.snapshot.child("pa").val(), DEFAULT_SETTINGS.p1);
   assert.equal(result.snapshot.child("events/0/id").val(), eventId);
 });
