@@ -766,3 +766,85 @@ html, body { scrollbar-width: none; }
   border-color: #e2bfc0;
   background: #fff;
 }
+
+
+/* Online-Verbindungsdiagnose und sichere Wiederherstellung */
+.online-diagnostics {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+.online-diagnostics-results {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}
+.online-diagnostics-list {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.online-diagnostic-item {
+  display: grid;
+  gap: 3px;
+  padding: 9px 10px;
+  border: 1px solid var(--border, rgba(128, 145, 164, .25));
+  border-left-width: 3px;
+  border-radius: 8px;
+  background: var(--surface, rgba(128, 145, 164, .07));
+}
+.online-diagnostic-item strong {
+  font-size: 12px;
+}
+.online-diagnostic-item span,
+.online-diagnostic-item small {
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.online-diagnostic-item small {
+  color: var(--muted, #8996a5);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.online-diagnostic-item.status-ok { border-left-color: #31a879; }
+.online-diagnostic-item.status-fail { border-left-color: #c65b65; }
+.online-diagnostic-item.status-warn { border-left-color: #c69742; }
+.online-diagnostic-item.status-skip { border-left-color: #8290a0; }
+
+.pending-action-banner {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border, rgba(128, 145, 164, .3));
+  border-left: 4px solid #c69742;
+  border-radius: 10px;
+  background: var(--surface, rgba(128, 145, 164, .08));
+}
+.pending-action-copy {
+  display: grid;
+  gap: 4px;
+}
+.pending-action-copy strong {
+  font-size: 13px;
+}
+.pending-action-copy span {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted, #8996a5);
+}
+.pending-action-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.pending-action-controls .button {
+  min-height: 34px;
+  padding: 7px 10px;
+  font-size: 11px;
+}
+@media (max-width: 520px) {
+  .pending-action-controls .button { flex: 1 1 42%; }
+}
