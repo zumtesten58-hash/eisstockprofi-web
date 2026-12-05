@@ -303,50 +303,58 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
       throw new Error("Die Spielleitung oder der ausgewählte Teilnehmer hat sich zwischenzeitlich geändert.");
     }
 
-    const previousCurrentRole = currentMemberSnapshot.child("role").val() || "owner";
-    const previousNewRole = newMemberSnapshot.child("role").val() || "member";
-
-    // Zuerst wird der neue Owner als Rolle eingetragen, solange der bisherige
-    // Owner noch die Berechtigung besitzt. Danach wechselt der Owner-Zeiger.
-    // Erst ganz zum Schluss wird der bisherige Owner zum Stellvertreter.
-    await runOperation("Neue Spielleitung vorbereiten", `${path(code)}/members/{neue UID}/role`, () =>
-      update(memberRef(code, newOwnerUid), { role: "owner" })
-    );
+    // Alle drei Änderungen werden als ein atomarer Multi-Location-Write gespeichert.
+    // So kann weder ein Zwischenzustand mit zwei Spielleitern noch eine verwaiste
+    // Owner-Rolle entstehen, wenn das Gerät während der Übergabe die Verbindung verliert.
     try {
-      await runOperation("Spielleitungs-UID übertragen", `${path(code)}/meta/ownerUid`, () => set(ownerRef, newOwnerUid));
-      await runOperation("Bisherige Spielleitung zum Stellvertreter machen", `${path(code)}/members/{bisherige UID}/role`, () =>
-        update(memberRef(code, currentOwnerUid), { role: "deputy" })
+      await runOperation("Spielleitung atomar übertragen", path(code), () =>
+        update(roomRef(code), {
+          "meta/ownerUid": newOwnerUid,
+          [`members/${newOwnerUid}/role`]: "owner",
+          [`members/${currentOwnerUid}/role`]: "deputy"
+        })
       );
-    } catch (error) {
-      const latestOwner = await get(ownerRef).catch(() => null);
-      if (latestOwner?.val() === newOwnerUid) {
-        // Der Owner-Wechsel ist bereits auf dem Server. Ein kurzzeitiger
-        // Verbindungsfehler beim Herabstufen wird noch einmal versucht.
-        try {
-          await runOperation("Bisherige Spielleitung zum Stellvertreter machen", `${path(code)}/members/{bisherige UID}/role`, () =>
-            update(memberRef(code, currentOwnerUid), { role: "deputy" })
-          );
-          return;
-        } catch (retryError) {
-          throw new Error("Die Spielleitung wurde übertragen, aber die frühere Spielleitung konnte noch nicht als Stellvertreter gespeichert werden. Bitte Teilnehmerrollen erneut öffnen.");
-        }
+    } catch (writeError) {
+      // Ein Netzwerkabbruch kann auftreten, nachdem Firebase den atomaren Write
+      // bereits übernommen hat. Vor einer Erfolgsmeldung wird der Serverzustand
+      // daher noch einmal gelesen. Bei einem nicht erreichbaren Server wird
+      // ausdrücklich NICHT zurückgerollt: der Ausgang ist dann unbekannt.
+      let latestOwner;
+      let latestFormerOwner;
+      let latestNewOwner;
+      try {
+        [latestOwner, latestFormerOwner, latestNewOwner] = await Promise.all([
+          runOperation("Übergabestatus prüfen", `${path(code)}/meta/ownerUid`, () => get(ownerRef)),
+          runOperation("Rolle der bisherigen Spielleitung prüfen", `${path(code)}/members/{bisherige UID}/role`, () => get(ref(db, `${path(code)}/members/${currentOwnerUid}/role`))),
+          runOperation("Rolle der neuen Spielleitung prüfen", `${path(code)}/members/{neue UID}/role`, () => get(ref(db, `${path(code)}/members/${newOwnerUid}/role`)))
+        ]);
+      } catch (verificationError) {
+        const uncertain = new Error(
+          "Die Verbindung wurde während der Spielleiter-Übergabe unterbrochen. Firebase konnte den endgültigen Zustand nicht bestätigen. Es wurde absichtlich keine automatische Rücknahme versucht. Bitte die Teilnehmerliste neu laden und prüfen, wer als Spielleitung markiert ist."
+        );
+        uncertain.code = writeError?.code || verificationError?.code || "TRANSFER_STATUS_UNKNOWN";
+        throw annotateFirebaseOperation(uncertain, "Spielleitungs-Übergabe prüfen", path(code));
       }
 
-      // Solange der Owner-Zeiger unverändert ist, kann der aktuelle Owner
-      // einen bereits vorbereiteten Rollenwechsel sicher zurücknehmen.
-      try {
-        await runOperation("Vorbereitete Spielleiterrolle zurücksetzen", `${path(code)}/members/{neue UID}/role`, () =>
-          update(memberRef(code, newOwnerUid), { role: previousNewRole })
-        );
-        if (previousCurrentRole !== "owner") {
-          await runOperation("Bisherige Spielleiterrolle wiederherstellen", `${path(code)}/members/{bisherige UID}/role`, () =>
-            update(memberRef(code, currentOwnerUid), { role: previousCurrentRole })
-          );
-        }
-      } catch (rollbackError) {
-        console.error("Rücknahme einer unvollständigen Spielleitungsübertragung fehlgeschlagen:", rollbackError);
+      if (
+        latestOwner.val() === newOwnerUid &&
+        latestFormerOwner.val() === "deputy" &&
+        latestNewOwner.val() === "owner"
+      ) {
+        // Der atomare Write wurde übernommen; nur die Bestätigung ging verloren.
+        return;
       }
-      throw error;
+
+      if (latestOwner.val() === currentOwnerUid) {
+        // Der Server bestätigt eindeutig, dass der Write nicht übernommen wurde.
+        throw writeError;
+      }
+
+      const inconsistent = new Error(
+        "Firebase zeigt nach der Übergabe einen unerwarteten Rollenstand. Bitte die Teilnehmerliste neu laden und die Spielleitung kontrollieren, bevor weitere Verwaltungsänderungen vorgenommen werden."
+      );
+      inconsistent.code = "TRANSFER_STATE_INCONSISTENT";
+      throw annotateFirebaseOperation(inconsistent, "Spielleitungs-Übergabe prüfen", path(code));
     }
   }
 
