@@ -333,24 +333,35 @@ test("unauthenticated clients cannot read a room", async () => {
   await assertFails(get(ref(db, ROOM_PATH)));
 });
 
-test("owner can transfer ownership in the same order used by the app", async () => {
+test("owner can transfer ownership with one atomic multi-location write", async () => {
   const ownerDb = testEnvironment.authenticatedContext("owner").database();
+  await assertSucceeds(update(ref(ownerDb, ROOM_PATH), {
+    "meta/ownerUid": "player",
+    "members/player/role": "owner",
+    "members/owner/role": "deputy"
+  }));
 
-  // Prepare the new host role while the current host still has authority.
-  await assertSucceeds(update(ref(ownerDb, `${ROOM_PATH}/members/player`), { role: "owner" }));
-  await assertSucceeds(set(ref(ownerDb, `${ROOM_PATH}/meta/ownerUid`), "player"));
-  // The former host is still marked owner until this final handoff step.
-  await assertSucceeds(update(ref(ownerDb, `${ROOM_PATH}/members/owner`), { role: "deputy" }));
+  const saved = await get(ref(ownerDb, ROOM_PATH));
+  assert.equal(saved.child("meta/ownerUid").val(), "player");
+  assert.equal(saved.child("members/player/role").val(), "owner");
+  assert.equal(saved.child("members/owner/role").val(), "deputy");
 
   const newOwnerDb = testEnvironment.authenticatedContext("player").database();
   await assertSucceeds(set(ref(newOwnerDb, `${ROOM_PATH}/meta/tvCodeVisible`), true));
 });
 
-test("prepared owner role can be rolled back before ownership changes", async () => {
-  const ownerDb = testEnvironment.authenticatedContext("owner").database();
-  await assertSucceeds(update(ref(ownerDb, `${ROOM_PATH}/members/player`), { role: "owner" }));
-  await assertSucceeds(update(ref(ownerDb, `${ROOM_PATH}/members/player`), { role: "player" }));
-  await assertSucceeds(set(ref(ownerDb, `${ROOM_PATH}/meta/ownerUid`), "owner"));
+test("denied ownership transfer cannot partially change owner roles", async () => {
+  const deputyDb = testEnvironment.authenticatedContext("deputy").database();
+  await assertFails(update(ref(deputyDb, ROOM_PATH), {
+    "meta/ownerUid": "deputy",
+    "members/deputy/role": "owner",
+    "members/owner/role": "deputy"
+  }));
+
+  const saved = await get(ref(deputyDb, ROOM_PATH));
+  assert.equal(saved.child("meta/ownerUid").val(), "owner");
+  assert.equal(saved.child("members/deputy/role").val(), "deputy");
+  assert.equal(saved.child("members/owner/role").val(), "owner");
 });
 
 test("only the current host can enable or disable the TV join code", async () => {
