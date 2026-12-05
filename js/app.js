@@ -1099,7 +1099,7 @@ function activateRoom(code, { alreadyJoined = false } = {}) {
   if (roomUnsubscribe) roomUnsubscribe();
   stopArchiveSubscription();
   roomCode = normalized;
-  if (!tvMode) {
+  if (!readOnlySession) {
     session = { roomCode };
     saveSession(session);
   }
@@ -1159,8 +1159,10 @@ function handleRoomDeleted() {
   presence = {};
   remoteArchive = {};
   membershipEnsuredCode = "";
-  clearSession();
-  session = { roomCode: "" };
+  if (!readOnlySession) {
+    clearSession();
+    session = { roomCode: "" };
+  }
   const localCache = loadLocalState();
   state = localCache;
   showToast("Der Online-Raum wurde gelöscht.");
