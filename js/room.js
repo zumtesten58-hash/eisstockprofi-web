@@ -234,9 +234,17 @@ export function createRoomService(db, uid, firebaseApp = db.app) {
   async function updateMember(code, memberUid, values) {
     const patch = {};
     if (typeof values.name === "string") patch.name = cleanPlayerName(values.name);
-    if (typeof values.role === "string") patch.role = values.role;
     if (typeof values.team === "string") patch.team = ["A", "B"].includes(values.team) ? values.team : "";
-    await update(memberRef(code, memberUid), patch);
+
+    // Rollenänderungen laufen gezielt über den Rollen-Knoten. Dafür gibt es
+    // eine eigene, eng begrenzte Firebase-Schreibregel; Profilfelder bleiben
+    // von dieser Berechtigung unberührt.
+    if (typeof values.role === "string") {
+      await set(ref(db, `${path(code)}/members/${memberUid}/role`), values.role);
+    }
+    if (Object.keys(patch).length) {
+      await update(memberRef(code, memberUid), patch);
+    }
   }
 
   async function transferOwnership(code, currentOwnerUid, newOwnerUid) {
