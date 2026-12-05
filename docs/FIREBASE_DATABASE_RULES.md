@@ -63,6 +63,6 @@ Der Statuspfad `.info/connected` ist ein spezieller RTDB-Statuspfad. Die App lie
 3. Firebase Console → Projekt `eisstock-live` → Realtime Database → **Rules** öffnen.
 4. Den vorhandenen Inhalt vollständig ersetzen und **Publish / Veröffentlichen** auswählen.
 5. Die veröffentlichten Regeln erneut auslesen und mit der GitHub-Datei vergleichen.
-6. Danach die Online-Diagnose und einen Punkte-Eintrag mit Spielleitung, Spieler und Leitspieler testen.
+6. Danach die Online-Diagnose und einen Punkte-Eintrag mit Spielleitung, Spieler und Lightspieler testen.
 
 **Wichtig:** Ein erfolgreicher GitHub-Test veröffentlicht die Regeln nicht automatisch in Firebase. Die veröffentlichte Datenbankkonfiguration muss separat kontrolliert werden.

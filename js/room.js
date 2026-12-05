@@ -376,7 +376,7 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
         ]);
       } catch (verificationError) {
         const uncertain = new Error(
-          "Die Verbindung wurde während der Spielleiter-Übergabe unterbrochen. Firebase konnte den endgültigen Zustand nicht bestätigen. Es wurde absichtlich keine automatische Rücknahme versucht. Bitte die Teilnehmerliste neu laden und prüfen, wer als Spielleitung markiert ist."
+          "Die Verbindung wurde während der Übertragung der Spielleitung unterbrochen. Firebase konnte den endgültigen Zustand nicht bestätigen. Es wurde absichtlich keine automatische Rücknahme versucht. Bitte die Teilnehmerliste neu laden und prüfen, wer als Spielleitung markiert ist."
         );
         uncertain.code = writeError?.code || verificationError?.code || "TRANSFER_STATUS_UNKNOWN";
         throw annotateFirebaseOperation(uncertain, "Spielleitungs-Übergabe prüfen", path(code));

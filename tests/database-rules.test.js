@@ -821,9 +821,10 @@ test("only the current owner can change room rules, participant roles and pause"
   await assertFails(set(ref(deputyDb, `${ROOM_PATH}/members/player/role`), "viewer"));
 });
 
-test("archive can be read by active players but not by TV viewers", async () => {
+test("archive and room data are readable by players but not by TV viewers", async () => {
   const playerDb = testEnvironment.authenticatedContext("player").database();
   const viewerDb = testEnvironment.authenticatedContext("viewer").database();
+  await assertSucceeds(get(ref(playerDb, ROOM_PATH)));
   await assertSucceeds(get(ref(playerDb, `${ROOM_PATH}/archive`)));
   await assertFails(get(ref(viewerDb, `${ROOM_PATH}/archive`)));
   await assertFails(get(ref(viewerDb, ROOM_PATH)));
