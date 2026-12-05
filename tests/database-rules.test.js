@@ -132,6 +132,17 @@ test("room owner can assign the player role and that member can then score", asy
   await assertSucceeds(set(memberStateRef("member"), validStockState()));
 });
 
+test("owner can assign player role through the dedicated role field", async () => {
+  const ownerDb = testEnvironment.authenticatedContext("owner").database();
+  await assertSucceeds(set(ref(ownerDb, `${ROOM_PATH}/members/member/role`), "player"));
+  await assertSucceeds(set(memberStateRef("member"), validStockState()));
+});
+
+test("ordinary member cannot promote their own role", async () => {
+  const memberDb = testEnvironment.authenticatedContext("member").database();
+  await assertFails(set(ref(memberDb, `${ROOM_PATH}/members/member/role`), "player"));
+});
+
 test("player score accepts the current per-event team snapshot fields", async () => {
   const state = validStockState();
   state.events[0].gameId = "game-1";
