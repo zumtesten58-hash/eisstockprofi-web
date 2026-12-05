@@ -12,8 +12,8 @@ Die Datei enthält den vollständigen JSON-Wrapper einschließlich des äußeren
 
 - Global sind Lesen und Schreiben standardmäßig gesperrt.
 - Nicht angemeldete Benutzer dürfen keine Räume lesen oder ändern.
-- Angemeldete Benutzer dürfen Metadaten und Teilnehmerliste lesen, um den Raumcode zu prüfen und beizutreten.
-- Einstellungen, Spielstand, Präsenz und Archiv bleiben auf Mitglieder beschränkt.
+- Angemeldete Benutzer dürfen Metadaten und Teilnehmerliste lesen, um den Raumcode zu prüfen und beizutreten. Den vollständigen Raumknoten darf nur die aktuelle Spielleitung lesen; so können die einzelnen Datenbereiche ihre eigenen Leseregeln durchsetzen.
+- Einstellungen, Spielstand und Präsenz bleiben auf Mitglieder beschränkt. Das Archiv ist zusätzlich für Zuschauer gesperrt.
 - Nur die aktuelle Spielleitung darf die Raumbezeichnung in `meta.seriesName`, Teilnehmerrollen und Spielregeln ändern.
 - Gemeinsame Spieleinstellungen, Teamnamen, Wertung, TV-Code-Sichtbarkeit und QR-Vollbildanzeige bleiben der Spielleitung vorbehalten.
 - Ein Besitzerwechsel muss atomar erfolgen. Ein zweiter, unverbundener Besitzer ist nicht zulässig.

@@ -4,7 +4,7 @@
     ".write": false,
     "rooms": {
       "$roomCode": {
-        ".read": "auth != null && ($roomCode.matches(/^[A-Z0-9]{6,12}$/) || $roomCode.matches(/^[A-Za-z0-9!_-]{8}$/)) && (!data.exists() || !data.child('meta').child('ownerUid').exists() || data.child('meta').child('ownerUid').val() === auth.uid || data.child('members').child(auth.uid).exists())",
+        ".read": "auth != null && ($roomCode.matches(/^[A-Z0-9]{6,12}$/) || $roomCode.matches(/^[A-Za-z0-9!_-]{8}$/)) && (!data.exists() || !data.child('meta').child('ownerUid').exists() || data.child('meta').child('ownerUid').val() === auth.uid)",
         ".write": "auth != null && ($roomCode.matches(/^[A-Z0-9]{6,12}$/) || $roomCode.matches(/^[A-Za-z0-9!_-]{8}$/)) && ((!data.exists() && newData.child('meta').child('ownerUid').val() === auth.uid && newData.child('meta').child('creatorUid').val() === auth.uid) || (data.exists() && !newData.exists() && (data.child('meta').child('creatorUid').val() === auth.uid || (!data.child('meta').child('creatorUid').exists() && data.child('meta').child('ownerUid').val() === auth.uid))))",
         "createdAt": {
           ".read": "auth != null"

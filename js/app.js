@@ -1018,7 +1018,7 @@ async function handleOnlineConnected() {
   const sameLocalOwnerProfile = previousOwner?.name && currentMemberBeforeJoin?.name === previousOwner.name;
   if (!ownerIdentityMismatchNotified && cachedOwnerUid && cachedOwnerUid === remoteOwnerUid && remoteOwnerUid !== uid && previousOwner?.role === "owner" && (!currentMemberBeforeJoin || sameLocalOwnerProfile)) {
     ownerIdentityMismatchNotified = true;
-    showToast("Die Firebase-Anmeldung auf diesem Gerät hat eine andere Benutzer-ID. Der frühere Spielleiter-Eintrag ist noch im Raum. Du kannst als Teilnehmer weiterzählen; für Spielleiterrechte muss die ursprüngliche Anmeldung wiederhergestellt oder die Leitung übertragen werden.");
+    showToast("Die Firebase-Anmeldung auf diesem Gerät hat eine andere Benutzer-ID. Der frühere Eintrag der Spielleitung ist noch im Raum. Du kannst als Teilnehmer weiterzählen; für Verwaltungsrechte muss die ursprüngliche Anmeldung wiederhergestellt oder die Spielleitung übertragen werden.");
   }
 
   if (membershipEnsuredCode !== roomCode) {
