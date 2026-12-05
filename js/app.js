@@ -121,6 +121,36 @@ function showToast(message) {
 }
 
 function showErrorToast(title, message, diagnostics) {
+  const dialog = $("error-dialog");
+  if (dialog) {
+    $("error-dialog-title").textContent = String(title || "Fehler");
+    $("error-dialog-message").textContent = String(message || "Der Vorgang konnte nicht abgeschlossen werden.");
+    $("error-dialog-details").textContent = String(diagnostics || "");
+
+    const copy = $("copy-error-details");
+    copy.onclick = async () => {
+      const complete = `${title}\n${message}\n\n${diagnostics}`;
+      try {
+        await navigator.clipboard.writeText(complete);
+        copy.textContent = "Kopiert";
+      } catch {
+        copy.textContent = "Kopieren nicht verfügbar";
+      }
+    };
+    $("close-error-dialog").onclick = () => {
+      if (dialog.open) dialog.close();
+    };
+
+    // Eigenes Dialogfenster statt eines Toasts innerhalb des Einstellungsdialogs:
+    // Auf kleinen Displays bleiben Meldung und vollständige Diagnosedaten sichtbar.
+    if (!dialog.open) {
+      if (typeof dialog.showModal === "function") dialog.showModal();
+      else dialog.setAttribute("open", "");
+    }
+    return;
+  }
+
+  // Kompatibler Fallback, falls ein älterer HTML-Stand geladen wird.
   const toast = $("toast");
   const target = activeDialog?.open ? activeDialog : document.body;
   if (toast.parentElement !== target) target.append(toast);
@@ -129,7 +159,6 @@ function showErrorToast(title, message, diagnostics) {
   toast.replaceChildren();
   toast.classList.add("visible", "toast-error");
   toast.setAttribute("role", "alert");
-
   const content = document.createElement("div");
   content.className = "toast-error-content";
   const heading = document.createElement("strong");
@@ -142,7 +171,6 @@ function showErrorToast(title, message, diagnostics) {
   technical.className = "toast-error-details";
   technical.textContent = String(diagnostics || "");
   content.append(heading, explanation, technical);
-
   const actions = document.createElement("div");
   actions.className = "toast-error-actions";
   const copy = document.createElement("button");
@@ -167,7 +195,6 @@ function showErrorToast(title, message, diagnostics) {
   actions.append(copy, close);
   toast.append(content, actions);
 }
-
 function showDialog(id) {
   const dialog = $(id);
   if (!dialog) return;
@@ -1104,31 +1131,43 @@ function reportOnlineError(error, options = {}) {
     operation: details.operation,
     path: details.path,
     code: details.code,
-    error
+    error,
+    verificationError: error?.verificationError || null
   });
 
   const role = currentRole();
   const memberLoaded = Boolean(currentMember());
   const requestedRole = options.requestedRole || "";
   const operation = details.operation.toLowerCase();
+  const isStateWrite = operation.includes("spielstand");
+  const scoreRoles = meta.extendedMode
+    ? ["owner", "deputy", "referee", "scorer", "player", "member"]
+    : ["owner", "deputy", "referee", "scorer", "player", "member", "viewer"];
+  const locallyAllowedToScore = Boolean(
+    roomCode && connected && stateLoaded && !meta.paused &&
+    memberLoaded && scoreRoles.includes(role) &&
+    (!meta.extendedMode || role !== "viewer")
+  );
   let explanation;
 
   if (details.classification === "permission-denied") {
     if (requestedRole) {
       explanation = `Firebase hat die Rollenänderung auf „${roleLabel(requestedRole)}“ abgelehnt. Prüfe, ob die aktuelle Spielleitung noch dem angemeldeten Gerät gehört.`;
-    } else if (operation.includes("spielstand") && meta.paused) {
-      explanation = "Der Raum ist serverseitig pausiert. Die Spielleitung muss das Spiel zuerst fortsetzen.";
-    } else if (operation.includes("spielstand") && role === "viewer") {
+    } else if (isStateWrite && meta.paused) {
+      explanation = "Das Gerät sieht den Raum als pausiert. Firebase sperrt Spielstandänderungen während einer Pause.";
+    } else if (isStateWrite && role === "viewer") {
       explanation = "Dieses Gerät ist als Zuschauer eingetragen. Zuschauer dürfen den Spielstand nur lesen.";
-    } else if (operation.includes("spielstand") && !memberLoaded) {
-      explanation = "Firebase kennt dieses Gerät aktuell nicht als Mitglied dieses Raums. Der Beitritt oder die Wiederherstellung der Mitgliedschaft ist noch nicht vollständig abgeschlossen.";
+    } else if (isStateWrite && !memberLoaded) {
+      explanation = "Für die aktuell angemeldete Firebase-UID wurde auf diesem Gerät keine Mitgliedschaft geladen. Der Beitritt oder die Anmeldung ist möglicherweise nicht mehr mit dem gespeicherten Raum verknüpft.";
+    } else if (isStateWrite && locallyAllowedToScore) {
+      explanation = `Dieses Gerät ist lokal als „${roleLabel(role)}“ zum Punkten berechtigt. Die App würde die Aktion erlauben, Firebase weist denselben Zugriff aber zurück. Damit stimmen die veröffentlichen Datenbankregeln oder die serverseitig gespeicherte Mitgliedschaft/Rolle nicht mit dem lokalen Stand überein. Es wurde keine Punkteberechnung geändert.`;
     } else if (operation.includes("einstellungen")) {
       explanation = "Gemeinsame Spieleinstellungen darf nur die aktuelle Spielleitung ändern. Persönliche Darstellung und Anzeigename werden lokal gespeichert.";
     } else {
-      explanation = "Firebase hat genau diesen Datenbankzugriff abgelehnt. Häufige Ursachen sind noch nicht veröffentlichte Realtime-Database-Regeln, eine nicht mehr passende Mitgliedschaft oder eine geänderte Rolle. Der technische Pfad steht unten.";
+      explanation = "Firebase hat diesen konkreten Datenbankzugriff abgelehnt. Ursache kann eine abweichende veröffentlichte Regelversion, eine nicht mehr passende Firebase-UID oder eine serverseitig geänderte Rolle sein. Die technischen Details stehen vollständig darunter.";
     }
   } else if (details.classification === "network") {
-    explanation = "Die Datenbankverbindung ist unterbrochen oder hat nicht rechtzeitig geantwortet. Warte auf „Online synchronisiert“, bevor du eine Punkteaktion erneut eingibst. So vermeidest du doppelte Einträge.";
+    explanation = "Die Datenbankverbindung ist unterbrochen oder hat nicht rechtzeitig geantwortet. Der Serverzustand wird vor jeder Wiederholung geprüft, damit keine doppelten Punkte entstehen.";
   } else if (details.classification === "not-found") {
     explanation = details.message || "Der angeforderte Raum oder Datensatz wurde nicht gefunden.";
   } else if (/functions\/not-found|function.*not found/i.test(`${details.code} ${details.message}`)) {
@@ -1137,22 +1176,31 @@ function reportOnlineError(error, options = {}) {
     explanation = details.message || "Der Online-Vorgang konnte nicht abgeschlossen werden.";
   }
 
-  const diagnostics = [
+  const uidShort = uid ? `${uid.slice(0, 8)}…` : "keine UID";
+  const diagnosticLines = [
     `Fehlercode: ${details.code || "nicht angegeben"}`,
     `Vorgang: ${details.operation}`,
     `Datenbankpfad: ${details.path || "nicht vom Aufruf erfasst"}`,
-    `Mitgliedschaft auf diesem Gerät geladen: ${memberLoaded ? "ja" : "nein"}`,
-    `Rolle auf diesem Gerät: ${role}`,
+    `Firebase-UID (gekürzt): ${uidShort}`,
+    `Mitgliedschaft für aktuelle Firebase-UID geladen: ${memberLoaded ? "ja" : "nein"}`,
+    `Mitgliedsrolle aus lokalem Stand: ${role}`,
+    `Spielleitungs-UID entspricht diesem Gerät: ${meta.ownerUid && meta.ownerUid === uid ? "ja" : "nein"}`,
+    `Rollenfreigabe für Spielstand laut lokalem Modus: ${locallyAllowedToScore ? "ja" : "nein"}`,
     `Modus: ${meta.extendedMode ? "erweitert" : "normal"}`,
     `Server-Pause laut letzter Synchronisierung: ${meta.paused ? "ja" : "nein"}`,
     `Datenbankverbindung: ${connected ? "verbunden" : "getrennt"}`,
     `Teilnehmerliste geladen: ${Object.keys(members).length}`,
     `Spielstand-Live-Listener geladen: ${stateLoaded ? "ja" : "nein"}`,
+    `Spiel-ID im lokalen Stand: ${state?.gameId || "nicht verfügbar"}`,
     `Offene Aktion vorhanden: ${pendingAction ? "ja" : "nein"}`,
+    `Aktions-ID: ${pendingAction?.eventId || "keine"}`,
     `Technische Meldung: ${details.message || "keine zusätzliche Meldung"}`
-  ].join("\n");
-
-  showErrorToast("Online-Vorgang fehlgeschlagen", explanation, diagnostics);
+  ];
+  if (error?.verificationError) {
+    const verification = getFirebaseErrorDetails(error.verificationError);
+    diagnosticLines.push(`Zusätzliche Statusprüfung: ${verification.code || verification.message}`);
+  }
+  showErrorToast("Online-Vorgang fehlgeschlagen", explanation, diagnosticLines.join("\n"));
 }
 function pendingActionDescription(action = pendingAction) {
   if (!action) return "";
