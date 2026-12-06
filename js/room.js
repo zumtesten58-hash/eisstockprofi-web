@@ -199,7 +199,7 @@ export function createRoomService(db, uid, firebaseApp = db.app, auth = null) {
       return roomData;
     }
 
-    const defaultRole = viewer ? "viewer" : (roomMeta.ownerUid === uid ? "owner" : "scorer");
+    const defaultRole = viewer ? "viewer" : (roomMeta.ownerUid === uid ? "owner" : "player");
     const memberTransaction = await runOperation("Raum-Mitgliedschaft anlegen", `${path(code)}/members/${uid}`, () =>
       runTransaction(ownMemberRef, current => {
         if (current) return current;
